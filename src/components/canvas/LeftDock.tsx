@@ -5,6 +5,7 @@ import type {
   ReactNode,
 } from 'react'
 
+import { useBoardAccess } from '#/components/boards/BoardAccessProvider'
 import { getAssetCategory } from '#/lib/assets/categories'
 import type { FileBlockData, SchemaDef } from '#/types'
 import { FileImport } from './FileImport'
@@ -72,6 +73,7 @@ export function LeftDock({
   onCreateInstance,
   onDeleteType,
 }: LeftDockProps) {
+  const { canEdit } = useBoardAccess()
   const [internalTab, setInternalTab] = useState<Tab>('layers')
   const tab = activeTab ?? internalTab
   const setTab = useCallback(
@@ -102,7 +104,7 @@ export function LeftDock({
   }
 
   const requestDeleteAsset = (blockId: string) => {
-    if (!onDeleteAsset) return
+    if (!canEdit || !onDeleteAsset) return
     if (armedDeleteId === blockId) {
       onDeleteAsset(blockId)
       setArmedDeleteId(null)
@@ -274,7 +276,7 @@ export function LeftDock({
                 </Select>
               </>
             )}
-            {onPickFiles && (
+            {canEdit && onPickFiles && (
               <FileImport
                 onPick={onPickFiles}
                 label="+ Place files"
@@ -288,15 +290,15 @@ export function LeftDock({
             getKey={(b: ObservableBlock) => b.id}
             activeIndex={assetsActive}
             onActiveIndexChange={handleAssetsActive}
-            onAction={onPlaceAsset}
-            onDelete={requestDeleteAsset}
+            onAction={canEdit ? onPlaceAsset : undefined}
+            onDelete={canEdit ? requestDeleteAsset : undefined}
             onCycleSort={cycleSort}
             selectedKeys={new Set()}
             label="Unplaced assets"
             empty={
               <div className="dock-empty">
                 <p>Nothing waiting.</p>
-                {onPickFiles && (
+                {canEdit && onPickFiles && (
                   <FileImport
                     onPick={onPickFiles}
                     label="Place files on board"
@@ -331,14 +333,18 @@ export function LeftDock({
                   <div
                     className="asset-row"
                     data-active={active || undefined}
-                    draggable="true"
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData(
-                        'application/x-khoja-block-id',
-                        block.id,
-                      )
-                      e.dataTransfer.effectAllowed = 'copy'
-                    }}
+                    draggable={canEdit}
+                    onDragStart={
+                      canEdit
+                        ? (e) => {
+                            e.dataTransfer.setData(
+                              'application/x-khoja-block-id',
+                              block.id,
+                            )
+                            e.dataTransfer.effectAllowed = 'copy'
+                          }
+                        : undefined
+                    }
                   >
                     <div className="asset-row-main">
                       <span className="layer-chip" aria-hidden="true" />
@@ -350,43 +356,45 @@ export function LeftDock({
                       <span className="asset-category-tag">{category}</span>
                     )}
                     {sizeStr && <span className="asset-size">{sizeStr}</span>}
-                    <div className="asset-actions">
-                      {onPlaceAsset && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          className="asset-action-btn asset-place-btn"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            onPlaceAsset(block.id)
-                          }}
-                          title="Place on board (Enter)"
-                          aria-label={`Place ${title} on board`}
-                        >
-                          + Place
-                        </Button>
-                      )}
-                      {onDeleteAsset && (
-                        <Button
-                          type="button"
-                          variant={armedDeleteId === block.id ? 'destructive' : 'ghost'}
-                          size="sm"
-                          className={`asset-action-btn asset-delete-btn${armedDeleteId === block.id ? ' is-armed' : ''}`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            requestDeleteAsset(block.id)
-                          }}
-                          title={
-                            armedDeleteId === block.id
-                              ? 'Click again to permanently delete'
-                              : 'Delete asset permanently (Del)'
-                          }
-                          aria-label={`${armedDeleteId === block.id ? 'Confirm deleting' : 'Delete'} ${title} permanently${armedDeleteId === block.id ? ' — click again' : ''}`}
-                        >
-                          {armedDeleteId === block.id ? 'Delete?' : '×'}
-                        </Button>
-                      )}
-                    </div>
+                    {canEdit && (
+                      <div className="asset-actions">
+                        {onPlaceAsset && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="asset-action-btn asset-place-btn"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              onPlaceAsset(block.id)
+                            }}
+                            title="Place on board (Enter)"
+                            aria-label={`Place ${title} on board`}
+                          >
+                            + Place
+                          </Button>
+                        )}
+                        {onDeleteAsset && (
+                          <Button
+                            type="button"
+                            variant={armedDeleteId === block.id ? 'destructive' : 'ghost'}
+                            size="sm"
+                            className={`asset-action-btn asset-delete-btn${armedDeleteId === block.id ? ' is-armed' : ''}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              requestDeleteAsset(block.id)
+                            }}
+                            title={
+                              armedDeleteId === block.id
+                                ? 'Click again to permanently delete'
+                                : 'Delete asset permanently (Del)'
+                            }
+                            aria-label={`${armedDeleteId === block.id ? 'Confirm deleting' : 'Delete'} ${title} permanently${armedDeleteId === block.id ? ' — click again' : ''}`}
+                          >
+                            {armedDeleteId === block.id ? 'Delete?' : '×'}
+                          </Button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               )
@@ -396,7 +404,7 @@ export function LeftDock({
         <TabsContent value="types" id="dock-panel-types">
           <div className="dock-types-header">
             <span className="dock-types-title">Custom Types</span>
-            {onOpenSchemaCreator && (
+            {canEdit && onOpenSchemaCreator && (
               <Button
                 type="button"
                 variant="outline"
@@ -411,7 +419,7 @@ export function LeftDock({
           {types.length === 0 ? (
             <div className="dock-empty">
               <p>No custom types yet.</p>
-              {onOpenSchemaCreator && (
+              {canEdit && onOpenSchemaCreator && (
                 <Button
                   type="button"
                   variant="outline"
@@ -436,43 +444,45 @@ export function LeftDock({
                   <p className="dock-type-fields-preview">
                     {t.fields.map((f) => f.name).join(', ') || 'No fields'}
                   </p>
-                  <div className="dock-type-card-actions">
-                    {onCreateInstance && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="dock-type-action-btn primary"
-                        onClick={() => onCreateInstance(t.id)}
-                        title={`Place a new ${t.name} on the board`}
-                      >
-                        + Add to board
-                      </Button>
-                    )}
-                    {onOpenSchemaCreator && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="dock-type-action-btn"
-                        onClick={() => onOpenSchemaCreator(t)}
-                        title="Edit schema fields"
-                      >
-                        Edit
-                      </Button>
-                    )}
-                    {onDeleteType && (
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        size="sm"
-                        className="dock-type-action-btn danger"
-                        onClick={() => onDeleteType(t.id)}
-                        title="Delete type"
-                      >
-                        Delete
-                      </Button>
-                    )}
-                  </div>
+                  {canEdit && (
+                    <div className="dock-type-card-actions">
+                      {onCreateInstance && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="dock-type-action-btn primary"
+                          onClick={() => onCreateInstance(t.id)}
+                          title={`Place a new ${t.name} on the board`}
+                        >
+                          + Add to board
+                        </Button>
+                      )}
+                      {onOpenSchemaCreator && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="dock-type-action-btn"
+                          onClick={() => onOpenSchemaCreator(t)}
+                          title="Edit schema fields"
+                        >
+                          Edit
+                        </Button>
+                      )}
+                      {onDeleteType && (
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          size="sm"
+                          className="dock-type-action-btn danger"
+                          onClick={() => onDeleteType(t.id)}
+                          title="Delete type"
+                        >
+                          Delete
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
