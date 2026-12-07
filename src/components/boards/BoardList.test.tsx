@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import {
   RouterProvider,
   createMemoryHistory,
@@ -24,13 +24,14 @@ const board = (overrides: Partial<BoardListItem> = {}): BoardListItem => ({
 const renderList = async (props: {
   fetching?: boolean
   boards?: BoardListItem[]
+  onShare?: (boardId: string) => void
 }) => {
   const rootRoute = createRootRoute({
     component: () => (
       <BoardList
         fetching={props.fetching ?? false}
         boards={props.boards ?? []}
-        onShare={() => {}}
+        onShare={props.onShare ?? (() => {})}
         onDelete={() => {}}
       />
     ),
@@ -95,5 +96,24 @@ describe('BoardList', () => {
     expect(screen.getByText('View only')).toBeDefined()
     expect(screen.getByText('Owner me@example.com')).toBeDefined()
     expect(screen.getByText('Shared board')).toBeDefined()
+  })
+
+  it('shows the Share button only for boards the user owns', async () => {
+    const onShare = vi.fn()
+    await renderList({
+      fetching: false,
+      boards: [
+        board({ id: 'b-owner', name: 'Owned', role: 'owner' }),
+        board({ id: 'b-editor', name: 'Editable', role: 'editor' }),
+        board({ id: 'b-viewer', name: 'ReadOnly', role: 'viewer' }),
+      ],
+      onShare,
+    })
+
+    const shareButtons = screen.getAllByRole('button', { name: 'Share' })
+    expect(shareButtons).toHaveLength(1)
+
+    fireEvent.click(shareButtons[0])
+    expect(onShare).toHaveBeenCalledWith('b-owner')
   })
 })

@@ -1,6 +1,10 @@
 import { createContext, useContext, useMemo } from 'react'
 
-import { canEditBoard, type BoardRole } from '#/lib/boards/roles'
+import {
+  canAdministerBoard,
+  canEditBoard,
+  type BoardRole,
+} from '#/lib/boards/roles'
 
 /**
  * The signed-in user's permissions on the board currently open.
@@ -12,11 +16,13 @@ import { canEditBoard, type BoardRole } from '#/lib/boards/roles'
 interface BoardAccess {
   role: BoardRole
   canEdit: boolean
+  canAdminister: boolean
 }
 
 const BoardAccessContext = createContext<BoardAccess>({
   role: 'owner',
   canEdit: true,
+  canAdminister: true,
 })
 
 export function BoardAccessProvider({
@@ -27,7 +33,11 @@ export function BoardAccessProvider({
   children: React.ReactNode
 }) {
   const value = useMemo<BoardAccess>(
-    () => ({ role, canEdit: canEditBoard(role) }),
+    () => ({
+      role,
+      canEdit: canEditBoard(role),
+      canAdminister: canAdministerBoard(role),
+    }),
     [role],
   )
   return (
