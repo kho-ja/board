@@ -1,8 +1,22 @@
+import type {
+  BlockData,
+  FileBlockData,
+  FileGroupBlockData,
+  ObjectBlockData,
+  SchemaDef,
+  TextBlockData,
+} from '#/types'
+
 export interface SearchableBlock {
   blockId: string
   title: string
   caption: string
   terms: string[]
+}
+
+export interface SearchIndexBlock {
+  kind: string
+  data: BlockData
 }
 
 export interface SearchResult {
@@ -14,6 +28,37 @@ export interface SearchResult {
 }
 
 export const DEFAULT_SEARCH_LIMIT = 12
+
+export function searchTermsForBlock(
+  block: SearchIndexBlock,
+  types: readonly SchemaDef[],
+  title?: string,
+): string[] {
+  const terms: string[] = []
+  if (title) terms.push(title)
+  terms.push(block.kind)
+  if (block.kind === 'text') {
+    terms.push((block.data as TextBlockData).markdown)
+  } else if (block.kind === 'file') {
+    terms.push((block.data as FileBlockData).name)
+  } else if (block.kind === 'file-group') {
+    terms.push((block.data as FileGroupBlockData).name)
+  } else {
+    const object = block.data as ObjectBlockData
+    const typeDef = types.find(
+      (t) => t.id === object.schemaId || t.id === block.kind,
+    )
+    if (typeDef?.name) terms.push(typeDef.name)
+    const fieldNameById = new Map(
+      (typeDef?.fields ?? []).map((f) => [f.id, f.name]),
+    )
+    for (const [key, value] of Object.entries(object.values ?? {})) {
+      if (value == null) continue
+      terms.push(fieldNameById.get(key) ?? key, String(value))
+    }
+  }
+  return terms
+}
 
 function normalize(input: string): string {
   return input.toLowerCase()
