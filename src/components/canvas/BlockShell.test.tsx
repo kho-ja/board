@@ -8,9 +8,11 @@ import {
 } from '@testing-library/react'
 
 import { BlockShell } from '#/components/canvas/BlockShell'
+import { BoardAccessProvider } from '#/components/boards/BoardAccessProvider'
 import { ViewportProvider } from '#/components/canvas/ViewportProvider'
 import type { ObservableBlock, ObservablePlacement } from '#/components/canvas/BlockShell'
-import type { FileBlockData } from '#/types'
+import type { BoardRole } from '#/lib/boards/roles'
+import type { FileBlockData, FileGroupBlockData, ObjectBlockData, SchemaDef, TextBlockData } from '#/types'
 
 afterEach(cleanup)
 
@@ -103,5 +105,190 @@ describe('BlockShell view context menu (M17)', () => {
     fireEvent.contextMenu(shell, { clientX: 40, clientY: 40 })
     expect(screen.queryByRole('menu')).toBeNull()
     expect(onBlockViewChange).not.toHaveBeenCalled()
+  })
+})
+
+function renderBlockWithRole(
+  role: BoardRole,
+  block: ObservableBlock,
+  extraProps: Partial<React.ComponentProps<typeof BlockShell>> = {},
+) {
+  const placement: ObservablePlacement = { blockId: block.id, positionX: 100, positionY: 200 }
+  const onSelect = vi.fn()
+  const onDragMove = vi.fn()
+  const onDragEnd = vi.fn()
+  const onCommitText = vi.fn()
+  const onStartConnect = vi.fn()
+  const onConnectClick = vi.fn()
+  const onBlockViewChange = vi.fn()
+  const onGroupViewChange = vi.fn()
+  const onEditSchema = vi.fn()
+
+  const utils = render(
+    <BoardAccessProvider role={role}>
+      <ViewportProvider>
+        <BlockShell
+          block={block}
+          placement={placement}
+          onSelect={onSelect}
+          onDragMove={onDragMove}
+          onDragEnd={onDragEnd}
+          onCommitText={onCommitText}
+          onStartConnect={onStartConnect}
+          onConnectClick={onConnectClick}
+          onBlockViewChange={onBlockViewChange}
+          onGroupViewChange={onGroupViewChange}
+          onEditSchema={onEditSchema}
+          {...extraProps}
+        />
+      </ViewportProvider>
+    </BoardAccessProvider>,
+  )
+  const shell = utils.container.querySelector('.block-shell') as HTMLElement
+  return {
+    shell,
+    utils,
+    onSelect,
+    onDragMove,
+    onDragEnd,
+    onCommitText,
+    onStartConnect,
+    onConnectClick,
+    onBlockViewChange,
+    onGroupViewChange,
+    onEditSchema,
+  }
+}
+
+describe('BlockShell viewer read-only enforcement', () => {
+  const textBlock: ObservableBlock = {
+    id: 'text-1',
+    kind: 'text',
+    schemaVersion: '1',
+    data: { kind: 'text', markdown: 'Read-only note' } satisfies TextBlockData,
+  }
+
+  const fileBlock: ObservableBlock = {
+    id: 'file-1',
+    kind: 'file',
+    schemaVersion: '1',
+    data: {
+      kind: 'file',
+      name: 'doc.txt',
+      size: 120,
+      mimeType: 'text/plain',
+      content: 'hello',
+    } satisfies FileBlockData,
+  }
+
+  const groupBlock: ObservableBlock = {
+    id: 'group-1',
+    kind: 'file-group',
+    schemaVersion: '1',
+    data: {
+      kind: 'file-group',
+      name: 'Docs',
+      currentView: 'card',
+    } satisfies FileGroupBlockData,
+  }
+
+  const customSchema: SchemaDef = {
+    id: 'schema-person',
+    name: 'Person',
+    fields: [{ id: 'f1', name: 'Name', fieldType: 'text' }],
+  }
+
+  const objectBlock: ObservableBlock = {
+    id: 'obj-1',
+    kind: 'schema-person',
+    schemaVersion: '1',
+    data: {
+      kind: 'schema-person',
+      schemaId: 'schema-person',
+      values: { f1: 'Ada' },
+    } satisfies ObjectBlockData,
+  }
+
+  it('allows viewers to select a block on click without starting a drag', () => {
+    const { shell, onSelect, onDragMove, onDragEnd } = renderBlockWithRole('viewer', textBlock)
+
+    fireEvent.pointerDown(shell, { button: 0, pointerId: 1, clientX: 10, clientY: 10 })
+    expect(onSelect).toHaveBeenCalledWith('text-1')
+    expect(shell.classList.contains('is-dragging')).toBe(false)
+
+    fireEvent.pointerMove(shell, { pointerId: 1, clientX: 80, clientY: 90 })
+    fireEvent.pointerUp(shell, { pointerId: 1, clientX: 80, clientY: 90 })
+
+    expect(onDragMove).not.toHaveBeenCalled()
+    expect(onDragEnd).not.toHaveBeenCalled()
+  })
+
+  it('blocks inline text editing on double-click for viewers', () => {
+    const { shell } = renderBlockWithRole('viewer', textBlock)
+
+    expect(shell.getAttribute('title')).toBeNull()
+    fireEvent.doubleClick(shell)
+
+    expect(shell.querySelector('textarea')).toBeNull()
+    expect(shell.classList.contains('is-editing')).toBe(false)
+  })
+
+  it('blocks double-click group view toggle and schema editing for viewers', () => {
+    const groupRes = renderBlockWithRole('viewer', groupBlock, { members: [fileBlock] })
+    fireEvent.doubleClick(groupRes.shell)
+    expect(groupRes.onGroupViewChange).not.toHaveBeenCalled()
+    // Group header view toggle should not mutate either
+    const listBtn = groupRes.utils.container.querySelector('.view-selector-btn')
+    if (listBtn) {
+      fireEvent.click(listBtn)
+    }
+    expect(groupRes.onGroupViewChange).not.toHaveBeenCalled()
+    // Group member items should not be draggable for viewers
+    const memberBtn = groupRes.utils.container.querySelector('.file-group-member')
+    expect(memberBtn?.getAttribute('draggable')).toBe('false')
+
+    const objRes = renderBlockWithRole('viewer', objectBlock, { schema: customSchema })
+    fireEvent.doubleClick(objRes.shell)
+    expect(objRes.onEditSchema).not.toHaveBeenCalled()
+  })
+
+  it('hides connection ports and ignores link clicks for viewers', () => {
+    const { shell, utils, onStartConnect, onConnectClick } = renderBlockWithRole('viewer', textBlock, {
+      tool: 'link',
+      isConnecting: true,
+    })
+
+    expect(utils.container.querySelectorAll('.block-port')).toHaveLength(0)
+    fireEvent.pointerDown(shell, { button: 0, pointerId: 1, clientX: 10, clientY: 10 })
+    expect(onConnectClick).not.toHaveBeenCalled()
+    expect(onStartConnect).not.toHaveBeenCalled()
+  })
+
+  it('does not open the persisted view context menu on right-click for viewers', () => {
+    const { shell, onBlockViewChange } = renderBlockWithRole('viewer', fileBlock)
+
+    fireEvent.contextMenu(shell, { clientX: 40, clientY: 40 })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(onBlockViewChange).not.toHaveBeenCalled()
+  })
+
+  it('retains drag, inline edit, ports, and context menu for editors', () => {
+    const { shell, utils, onDragEnd, onStartConnect } = renderBlockWithRole('editor', textBlock)
+
+    // Ports rendered and interactive
+    const ports = utils.container.querySelectorAll('.block-port')
+    expect(ports).toHaveLength(4)
+    fireEvent.pointerDown(ports[0], { button: 0, pointerId: 2, clientX: 5, clientY: 5 })
+    expect(onStartConnect).toHaveBeenCalledWith('text-1', 'top', { x: 5, y: 5 })
+
+    // Drag works
+    fireEvent.pointerDown(shell, { button: 0, pointerId: 1, clientX: 10, clientY: 10 })
+    expect(shell.classList.contains('is-dragging')).toBe(true)
+    fireEvent.pointerUp(shell, { pointerId: 1, clientX: 50, clientY: 60 })
+    expect(onDragEnd).toHaveBeenCalledTimes(1)
+
+    // Double-click enters inline text editor
+    fireEvent.doubleClick(shell)
+    expect(shell.querySelector('textarea')).not.toBeNull()
   })
 })

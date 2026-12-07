@@ -78,6 +78,10 @@ import { getCollections } from '#/collections'
 import { BoardAccessProvider } from '#/components/boards/BoardAccessProvider'
 import { ShareDialog } from '#/components/boards/ShareDialog'
 import {
+  handleBoardKeyDown,
+  handleBoardPaste,
+} from '#/components/canvas/boardShortcuts'
+import {
   canAdministerBoard,
   canEditBoard,
   type BoardRole,
@@ -1875,111 +1879,42 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
   }
 
   useEffect(() => {
-    const isTyping = (target: EventTarget | null) =>
-      target instanceof HTMLElement &&
-      (target.tagName === 'INPUT' ||
-        target.tagName === 'TEXTAREA' ||
-        target.isContentEditable)
-
-    // Ask owns its own inputs, so its toggle must stay reachable: with focus in
-    // the chat search box or composer, the isTyping() guard used to swallow
-    // Ctrl+I entirely, which read as "the panel won't close".
-    const onKeyDown = (event: KeyboardEvent) => {
-      const mod = event.metaKey || event.ctrlKey
-      if (isTyping(event.target) && !(mod && event.key.toLowerCase() === 'i')) return
-
-      if (mod) {
-        const key = event.key.toLowerCase()
-        if (key === 'z') {
-          event.preventDefault()
-          if (event.shiftKey) redo()
-          else undo()
-          return
-        }
-        if (key === 'y') {
-          event.preventDefault()
-          redo()
-          return
-        }
-        if (key === 'k') {
-          event.preventDefault()
-          setSearchOpen((prev) => !prev)
-          return
-        }
-        if (key === 'i') {
-          event.preventDefault()
-          setAiOpen((open) => !open)
-          return
-        }
-        if (event.altKey) return
-      } else if (event.altKey) {
-        return
-      }
-
-      if (event.code === 'Space') {
-        event.preventDefault()
-        setSpaceHeld(true)
-        return
-      }
-
-      const key = event.key.toLowerCase()
-      if (key === 'v') setTool('move')
-      else if (key === 'h') setTool('hand')
-      else if (key === 't' && canEdit) setTool('text')
-      else if (key === 'c' && canEdit) setTool('link')
-      else if (key === 'a') {
-        setDockTab((prev) => (prev === 'assets' ? 'layers' : 'assets'))
-      } else if (key === 'm') {
-        setMiniMapOpen((prev) => !prev)
-      } else if (key === 'escape') {
-        if (draftLink) {
-          setDraftLink(null)
-        } else if (selectedLinkId) {
-          setSelectedLinkId(null)
-        } else if (aiOpen) {
-          // Escape is the third close path for Ask, alongside the rail button
-          // and the drawer's ×E—Eit works from the chat search box too.
-          setAiOpen(false)
-        } else {
-          setTool('move')
-          setSelectedIds(new Set())
-        }
-      }
-
-      if (key === 'backspace' || key === 'delete') {
-        if (selectedLinkId) {
-          event.preventDefault()
-          handleDeleteLink(selectedLinkId)
-        } else if (selectedIds.size > 0) {
-          event.preventDefault()
-          handleUnplaceBlocks(selectedIds)
-        }
-      }
+    const handlers = {
+      canEdit,
+      hasDraftLink: draftLink !== null,
+      selectedLinkId,
+      selectedIds,
+      aiOpen,
+      undo,
+      redo,
+      toggleSearch: () => setSearchOpen((prev) => !prev),
+      toggleAi: () => setAiOpen((open) => !open),
+      setSpaceHeld,
+      setTool,
+      toggleAssetsTab: () =>
+        setDockTab((prev) => (prev === 'assets' ? 'layers' : 'assets')),
+      toggleMiniMap: () => setMiniMapOpen((prev) => !prev),
+      clearDraftLink: () => setDraftLink(null),
+      clearSelectedLink: () => setSelectedLinkId(null),
+      closeAi: () => setAiOpen(false),
+      clearSelection: () => setSelectedIds(new Set()),
+      deleteLink: handleDeleteLink,
+      unplaceBlocks: handleUnplaceBlocks,
+      pasteFiles: (files: File[]) => {
+        const center = viewCenter()
+        void importFiles(files, center)
+      },
+      pasteText: (text: string) => {
+        const center = viewCenter()
+        void addTextAt(center, text)
+      },
     }
+
+    const onKeyDown = (event: KeyboardEvent) => handleBoardKeyDown(event, handlers)
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.code === 'Space') setSpaceHeld(false)
     }
-
-    const onPaste = (event: ClipboardEvent) => {
-      if (isTyping(event.target)) return
-      const clipboardData = event.clipboardData
-      if (!clipboardData) return
-
-      if (clipboardData.files && clipboardData.files.length > 0) {
-        event.preventDefault()
-        const files = Array.from(clipboardData.files)
-        const center = viewCenter()
-        void importFiles(files, center)
-        return
-      }
-
-      const text = clipboardData.getData('text/plain')
-      if (text && text.trim()) {
-        event.preventDefault()
-        const center = viewCenter()
-        void addTextAt(center, text.trim())
-      }
-    }
+    const onPaste = (event: ClipboardEvent) => handleBoardPaste(event, handlers)
 
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
@@ -1993,11 +1928,11 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
 
   const onPress = useCallback(
     (world: Vec) => {
-      if (tool === 'text') {
+      if (canEdit && tool === 'text') {
         void addTextAt(world)
       }
     },
-    [addTextAt, tool],
+    [addTextAt, canEdit, tool],
   )
 
   // M12 —Eoverview dots share the link layer's live rects, so they track

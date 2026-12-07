@@ -13,8 +13,9 @@ interface ObjectEditPanelProps {
   blockId: string
   data: ObjectBlockData
   schema?: SchemaDef | null
-  onUpdateValues: (blockId: string, values: Record<string, FieldValue>) => void
+  onUpdateValues?: (blockId: string, values: Record<string, FieldValue>) => void
   onEditSchema?: (schema: SchemaDef) => void
+  readOnly?: boolean
 }
 
 export function ObjectEditPanel({
@@ -23,16 +24,18 @@ export function ObjectEditPanel({
   schema,
   onUpdateValues,
   onEditSchema,
+  readOnly = false,
 }: ObjectEditPanelProps) {
   const fields = useMemo(() => schema?.fields ?? [], [schema?.fields])
   const values = useMemo(() => data.values ?? {}, [data.values])
 
   const handleFieldChange = useCallback(
     (fieldId: string, value: FieldValue) => {
+      if (readOnly || !onUpdateValues) return
       const nextValues = { ...values, [fieldId]: value }
       onUpdateValues(blockId, nextValues)
     },
-    [blockId, values, onUpdateValues],
+    [blockId, values, onUpdateValues, readOnly],
   )
 
   // Identify values that don't match any active field id or name (preserved data per never-destroy rule)
@@ -52,7 +55,7 @@ export function ObjectEditPanel({
     <div className="object-edit-panel">
       <div className="object-panel-header">
         <span className="object-type-badge">{schema?.name ?? data.kind}</span>
-        {schema && onEditSchema && (
+        {!readOnly && schema && onEditSchema && (
           <Button
             type="button"
             size="sm"
@@ -88,6 +91,7 @@ export function ObjectEditPanel({
                   className="inspector-input"
                   value={typeof rawVal === 'string' ? rawVal : ''}
                   placeholder={`Enter ${field.name.toLowerCase()}...`}
+                  disabled={readOnly}
                   onChange={(e) => handleFieldChange(field.id, e.target.value)}
                 />
               )}
@@ -105,6 +109,7 @@ export function ObjectEditPanel({
                         : ''
                   }
                   placeholder="0"
+                  disabled={readOnly}
                   onChange={(e) => {
                     const v = e.target.value
                     handleFieldChange(field.id, v === '' ? null : Number(v))
@@ -117,6 +122,7 @@ export function ObjectEditPanel({
                   <Checkbox
                     id={`obj-field-${blockId}-${field.id}`}
                     checked={!!rawVal}
+                    disabled={readOnly}
                     onCheckedChange={(checked) =>
                       handleFieldChange(field.id, !!checked)
                     }
@@ -138,6 +144,7 @@ export function ObjectEditPanel({
                   type="date"
                   className="inspector-input"
                   value={typeof rawVal === 'string' ? rawVal : ''}
+                  disabled={readOnly}
                   onChange={(e) => handleFieldChange(field.id, e.target.value)}
                 />
               )}
@@ -147,7 +154,9 @@ export function ObjectEditPanel({
 
         {fields.length === 0 && (
           <p className="inspector-hint">
-            This type has no fields. Click &ldquo;Edit schema&rdquo; to add fields.
+            {readOnly
+              ? 'This type has no fields.'
+              : 'This type has no fields. Click “Edit schema” to add fields.'}
           </p>
         )}
 
