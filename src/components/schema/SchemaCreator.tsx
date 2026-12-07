@@ -16,6 +16,8 @@ interface SchemaCreatorProps {
   onSave: (schema: SchemaDef) => void
 }
 
+const MAX_SCHEMA_NAME_LENGTH = 64
+
 const FIELD_TYPES: { type: FieldType; label: string }[] = [
   { type: 'text', label: 'Text' },
   { type: 'number', label: 'Number' },
@@ -104,7 +106,7 @@ export function SchemaCreator({
 
     const savedSchema: SchemaDef = {
       id: schema?.id ?? crypto.randomUUID(),
-      name: trimmedName.slice(0, 64),
+      name: trimmedName.slice(0, MAX_SCHEMA_NAME_LENGTH),
       fields: validFields.map((f) => ({
         id: f.id,
         name: f.name.trim(),
@@ -148,7 +150,7 @@ export function SchemaCreator({
               value={name}
               onChange={(e) => setName(e.target.value)}
               autoFocus
-              maxLength={64}
+              maxLength={MAX_SCHEMA_NAME_LENGTH}
             />
           </div>
 

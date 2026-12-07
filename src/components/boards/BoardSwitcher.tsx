@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Check, ChevronDown, LayoutGrid, LogOut } from 'lucide-react'
 
-import { signOut } from '#/lib/auth/auth.client'
+import { signOut } from '#/lib/auth/sign-out'
 import { listBoardsFn } from '#/lib/boards/boards.functions'
 import { Button } from '@/components/ui/button'
 import {

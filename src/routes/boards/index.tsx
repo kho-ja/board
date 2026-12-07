@@ -2,9 +2,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 
-import type { BoardRole } from '#/db/schema'
 import { BoardList } from '#/components/boards/BoardList'
 import {
+  MAX_BOARD_NAME_LENGTH,
   createBoardFn,
   deleteBoardFn,
   listBoardMembersFn,
@@ -13,9 +13,14 @@ import {
   setMemberRoleFn,
   shareBoardFn,
 } from '#/lib/boards/boards.functions'
-import { isBoardRole } from '#/lib/boards/roles'
+import {
+  UNKNOWN_ROLE_ERROR,
+  isBoardRole,
+  isShareableBoardRole,
+  type BoardRole,
+} from '#/lib/boards/roles'
 import { currentUserFn } from '#/lib/auth/auth.functions'
-import { signOut } from '#/lib/auth/auth.client'
+import { signOut } from '#/lib/auth/sign-out'
 import { BOARD_NOT_FOUND } from '#/lib/boards/board-errors'
 import { Button } from '@/components/ui/button'
 import {
@@ -163,7 +168,7 @@ function BoardsPage() {
               placeholder="New board name"
               className="w-48"
               aria-label="New board name"
-              maxLength={64}
+              maxLength={MAX_BOARD_NAME_LENGTH}
             />
             <Button type="submit" disabled={pending || !newName.trim()}>
               New board
@@ -226,8 +231,8 @@ function ShareDialog({
     event.preventDefault()
     if (!boardId) return
     setError(null)
-    if (!isBoardRole(role) || (role !== 'editor' && role !== 'viewer')) {
-      setError('Unknown role.')
+    if (!isShareableBoardRole(role)) {
+      setError(UNKNOWN_ROLE_ERROR)
       return
     }
     setPending(true)
@@ -247,7 +252,7 @@ function ShareDialog({
     if (!boardId) return
     setError(null)
     if (!isBoardRole(next)) {
-      setError('Unknown role.')
+      setError(UNKNOWN_ROLE_ERROR)
       return
     }
     try {
@@ -307,7 +312,12 @@ function ShareDialog({
             <Select
               value={role}
               onValueChange={(value) => {
-                if (isBoardRole(value)) setRole(value)
+                if (isShareableBoardRole(value)) {
+                  setError(null)
+                  setRole(value)
+                } else {
+                  setError(UNKNOWN_ROLE_ERROR)
+                }
               }}
             >
               <SelectTrigger id="share-role" className="w-full">
@@ -354,7 +364,11 @@ function ShareDialog({
                 <Select
                   value={member.role}
                   onValueChange={(value) => {
-                    if (isBoardRole(value)) void changeRole(member.userId, value)
+                    if (isBoardRole(value)) {
+                      void changeRole(member.userId, value)
+                    } else {
+                      setError(UNKNOWN_ROLE_ERROR)
+                    }
                   }}
                 >
                   <SelectTrigger className="w-28" size="sm">

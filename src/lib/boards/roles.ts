@@ -8,12 +8,22 @@
 
 export type BoardRole = 'owner' | 'editor' | 'viewer'
 
+export type ShareableBoardRole = Exclude<BoardRole, 'owner'>
+
 export const BOARD_ROLES = ['owner', 'editor', 'viewer'] as const
+
+export const UNKNOWN_ROLE_ERROR = 'Unknown role.'
 
 export function isBoardRole(value: unknown): value is BoardRole {
   return (
     value === 'owner' || value === 'editor' || value === 'viewer'
   )
+}
+
+export function isShareableBoardRole(
+  value: unknown,
+): value is ShareableBoardRole {
+  return value === 'editor' || value === 'viewer'
 }
 
 /** Roles ordered from least to most privileged. */

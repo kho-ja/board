@@ -1,6 +1,11 @@
 import { createServerFn } from '@tanstack/react-start'
 
-import { isBoardRole, type BoardRole } from '#/lib/boards/roles'
+import {
+  UNKNOWN_ROLE_ERROR,
+  isBoardRole,
+  isShareableBoardRole,
+  type BoardRole,
+} from '#/lib/boards/roles'
 
 import { requireBoardAccess, requireBoardOwner, requireUser } from '#/lib/auth/guards.server'
 import { findUserByEmail } from '#/lib/auth/users.server'
@@ -78,8 +83,8 @@ export const shareBoardFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     await requireBoardOwner(data.boardId)
 
-    if (!isBoardRole(data.role) || data.role === 'owner') {
-      throw new Error('Unknown role.')
+    if (!isShareableBoardRole(data.role)) {
+      throw new Error(UNKNOWN_ROLE_ERROR)
     }
 
     const email = data.email?.trim() ?? ''
@@ -106,7 +111,7 @@ export const setMemberRoleFn = createServerFn({ method: 'POST' })
     const { user } = await requireBoardOwner(data.boardId)
 
     if (!isBoardRole(data.role)) {
-      throw new Error('Unknown role.')
+      throw new Error(UNKNOWN_ROLE_ERROR)
     }
 
     if (data.role !== 'owner') {

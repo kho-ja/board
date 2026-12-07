@@ -5,6 +5,7 @@ import {
   canAdministerBoard,
   canEditBoard,
   isBoardRole,
+  isShareableBoardRole,
   roleAtLeast,
 } from './roles'
 
@@ -34,6 +35,14 @@ describe('board roles', () => {
     expect(isBoardRole('')).toBe(false)
     expect(isBoardRole(null)).toBe(false)
     expect(isBoardRole(undefined)).toBe(false)
+  })
+
+  it('restricts shareable roles to editor and viewer', () => {
+    expect(isShareableBoardRole('editor')).toBe(true)
+    expect(isShareableBoardRole('viewer')).toBe(true)
+    expect(isShareableBoardRole('owner')).toBe(false)
+    expect(isShareableBoardRole('admin')).toBe(false)
+    expect(isShareableBoardRole('')).toBe(false)
   })
 })
 

@@ -13,12 +13,8 @@ Before editing files for a substantial task:
 
 GitHub Issues (`github.com/kho-ja/board`), published with `ready-for-agent` label. Issue #N = wayfinder ticket N+1. Mirrored locally in `.wayfinder/tickets/` with the frontier in `docs/wayfinder-map.md`. See `docs/agents/issue-tracker.md`.
 
-### Triage labels
-
-Not installed (`triage` skill absent); no labels configured. See `docs/agents/triage-labels.md` if needed later.
-
 ### Domain docs
 
-Single-context (`GLOSSARY.md`, `docs/DECISIONS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`). See `docs/agents/domain.md`.
+Single-context (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`). See `docs/agents/domain.md`.
 
 <!-- intent-skills:end -->
