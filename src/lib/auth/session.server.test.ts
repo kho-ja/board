@@ -46,11 +46,11 @@ describe('session cookie security', () => {
   })
 
   describe('cookieOptions', () => {
-    it('configures secure: true and sameSite: none in production', () => {
+    it('configures secure: true and sameSite: lax in production', () => {
       const opts = cookieOptions('production')
       expect(opts).toEqual({
         httpOnly: true,
-        sameSite: 'none',
+        sameSite: 'lax',
         path: '/',
         secure: true,
       })

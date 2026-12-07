@@ -51,10 +51,10 @@ export function cookieOptions(
   const isProd = env === 'production'
   return {
     httpOnly: true,
-    // In production, pair __Host- with SameSite=None and Secure=true.
-    // In dev over HTTP, keep Secure=false (otherwise browsers drop the cookie)
-    // and SameSite=Lax (browsers reject SameSite=None without Secure).
-    sameSite: (isProd ? 'none' : 'lax') as 'none' | 'lax',
+    // Pair __Host- (in prod) with SameSite=Lax so cookies are sent on top-level
+    // navigations while blocking cross-site CSRF requests.
+    // In dev over HTTP, keep Secure=false so browsers do not drop the cookie.
+    sameSite: 'lax' as const,
     path: '/',
     secure: isProd,
   }
