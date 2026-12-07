@@ -9,6 +9,7 @@ import {
   createBoardFn,
   deleteBoardFn,
   listBoardsFn,
+  renameBoardFn,
 } from '#/lib/boards/boards.functions'
 import { currentUserFn } from '#/lib/auth/auth.functions'
 import { signOut } from '#/lib/auth/sign-out'
@@ -85,8 +86,14 @@ function BoardsPage() {
     }
   }
 
+  const renameBoard = async (boardId: string, name: string) => {
+    setError(null)
+    setRedirectError(null)
+    await renameBoardFn({ data: { boardId, name } })
+    await queryClient.invalidateQueries({ queryKey: ['boards'] })
+  }
+
   const removeBoard = async (boardId: string) => {
-    if (!window.confirm('Delete this board and everything on it?')) return
     setError(null)
     setRedirectError(null)
     try {
@@ -167,7 +174,8 @@ function BoardsPage() {
           fetching={boardsQuery.isFetching}
           boards={boards}
           onShare={setSharing}
-          onDelete={(boardId) => void removeBoard(boardId)}
+          onRename={renameBoard}
+          onDelete={(boardId) => removeBoard(boardId)}
         />
       </div>
 
