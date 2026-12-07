@@ -1,4 +1,5 @@
 import ThemeToggle from '#/components/ThemeToggle'
+import { useBoardAccess } from '#/components/boards/BoardAccessProvider'
 import { BoardSwitcher } from '#/components/boards/BoardSwitcher'
 import { FileImport } from './FileImport'
 import { JsonImport } from './JsonImport'
@@ -11,6 +12,8 @@ interface TopBarProps {
   onExportJson?: () => void
   onImportBoardFile?: (file: File) => void
   onExportPng?: () => void
+  /** Owners can open the board sharing dialog from inside an active board. */
+  onShare?: () => void
   /** When set, the top bar shows the board switcher for this board. */
   boardId?: string
   /** Viewers get the read-only board: no creation or import actions. */
@@ -24,9 +27,11 @@ export function TopBar({
   onExportJson,
   onImportBoardFile,
   onExportPng,
+  onShare,
   boardId,
   canEdit = true,
 }: TopBarProps) {
+  const { canAdminister } = useBoardAccess()
   return (
     <header className="board-topbar">
       <div className="brand">
@@ -91,6 +96,18 @@ export function TopBar({
             title="Download the board as a PNG image"
           >
             PNG
+          </Button>
+        )}
+        {canAdminister && boardId && onShare && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="group-create-button"
+            onClick={onShare}
+            title="Share this board"
+          >
+            Share
           </Button>
         )}
         <ThemeToggle className="theme-toggle" />

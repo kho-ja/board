@@ -1,7 +1,8 @@
 /**
  * Simple AES-GCM encryption for storing API keys at rest.
  * Master key is derived from AI_ENCRYPTION_KEY env var (32 bytes base64).
- * If not set, keys are stored in plaintext (dev only).
+ * Fails closed in production if AI_ENCRYPTION_KEY is missing or invalid.
+ * In non-production environments, falls back to plaintext with a one-time warning.
  */
 
 const ALGO = 'AES-GCM'
@@ -9,21 +10,63 @@ const KEY_LENGTH = 32 // 256 bits
 const IV_LENGTH = 12 // 96 bits for GCM
 
 let masterKeyPromise: Promise<CryptoKey | null> | null = null
+let hasWarnedPlaintextFallback = false
+
+function warnPlaintextFallbackOnce(reason: string): void {
+  if (hasWarnedPlaintextFallback) return
+  hasWarnedPlaintextFallback = true
+  console.warn(
+    `[ai/encryption] ${reason}. Falling back to plaintext API key storage (non-production only).`,
+  )
+}
 
 async function getMasterKey(): Promise<CryptoKey | null> {
   if (masterKeyPromise) return masterKeyPromise
 
-  masterKeyPromise = (async () => {
-    const b64 = process.env.AI_ENCRYPTION_KEY
-    if (!b64) return null
-    try {
-      const raw = Buffer.from(b64, 'base64')
-      if (raw.length !== KEY_LENGTH) return null
-      return crypto.subtle.importKey('raw', raw, ALGO, false, ['encrypt', 'decrypt'])
-    } catch {
-      return null
+  const isProd = process.env.NODE_ENV === 'production'
+  const b64 = process.env.AI_ENCRYPTION_KEY?.trim()
+
+  if (!b64) {
+    if (isProd) {
+      throw new Error(
+        'AI_ENCRYPTION_KEY is required in production (expected 32 bytes base64-encoded).',
+      )
     }
-  })()
+    warnPlaintextFallbackOnce('AI_ENCRYPTION_KEY is not set')
+    return null
+  }
+
+  let raw: Buffer<ArrayBuffer>
+  try {
+    raw = Buffer.from(b64, 'base64')
+  } catch {
+    raw = Buffer.alloc(0)
+  }
+
+  if (raw.length !== KEY_LENGTH) {
+    if (isProd) {
+      throw new Error(
+        `AI_ENCRYPTION_KEY is invalid in production (expected ${KEY_LENGTH} decoded bytes, got ${raw.length}).`,
+      )
+    }
+    warnPlaintextFallbackOnce(
+      `AI_ENCRYPTION_KEY is invalid (expected ${KEY_LENGTH} decoded bytes, got ${raw.length})`,
+    )
+    return null
+  }
+
+  masterKeyPromise = crypto.subtle
+    .importKey('raw', raw, ALGO, false, ['encrypt', 'decrypt'])
+    .catch((err: unknown) => {
+      masterKeyPromise = null
+      if (isProd) {
+        throw new Error(
+          `Failed to import AI_ENCRYPTION_KEY in production: ${err instanceof Error ? err.message : String(err)}`,
+        )
+      }
+      warnPlaintextFallbackOnce('AI_ENCRYPTION_KEY could not be imported')
+      return null
+    })
 
   return masterKeyPromise
 }

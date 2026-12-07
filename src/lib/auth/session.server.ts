@@ -32,6 +32,9 @@ export const SESSION_COOKIE = getSessionCookieName()
 /** 30 days. */
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
+/** Probability (~1%) of pruning expired sessions on each session creation. */
+export const SESSION_PRUNE_PROBABILITY = 0.01
+
 export interface SessionUser {
   id: string
   email: string
@@ -48,10 +51,10 @@ export function cookieOptions(
   const isProd = env === 'production'
   return {
     httpOnly: true,
-    // In production, pair __Host- with SameSite=None and Secure=true.
-    // In dev over HTTP, keep Secure=false (otherwise browsers drop the cookie)
-    // and SameSite=Lax (browsers reject SameSite=None without Secure).
-    sameSite: (isProd ? 'none' : 'lax') as 'none' | 'lax',
+    // Pair __Host- (in prod) with SameSite=Lax so cookies are sent on top-level
+    // navigations while blocking cross-site CSRF requests.
+    // In dev over HTTP, keep Secure=false so browsers do not drop the cookie.
+    sameSite: 'lax' as const,
     path: '/',
     secure: isProd,
   }
@@ -69,6 +72,14 @@ export async function createSession(userId: string): Promise<void> {
     ...cookieOptions(),
     maxAge: Math.floor(SESSION_TTL_MS / 1000),
   })
+
+  if (Math.random() < SESSION_PRUNE_PROBABILITY) {
+    void Promise.resolve()
+      .then(() => pruneExpiredSessions())
+      .catch((err) => {
+        console.error('[session] opportunistic prune failed:', err)
+      })
+  }
 }
 
 /** The signed-in user for this request, or null. */

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { ObjectEditPanel } from '#/blocks/object/ObjectEditPanel'
+import { useBoardAccess } from '#/components/boards/BoardAccessProvider'
 import type { AlignMode, DistributeAxis } from '#/lib/canvas/layout'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -80,6 +81,8 @@ export function Inspector({
   onAlignSelected,
   onDistributeSelected,
 }: InspectorProps) {
+  const { canEdit } = useBoardAccess()
+
   if (selected.length === 0) {
     if (selectedLink) {
       const titleA = selectedLink.blockA ? blockTitle(selectedLink.blockA) : 'Unknown Block'
@@ -100,22 +103,24 @@ export function Inspector({
               <dd>{titleB}</dd>
             </div>
           </dl>
-          {onUpdateLinkType && (
+          {(onUpdateLinkType || !canEdit) && (
             <ConnectionTypeField
               linkId={selectedLink.link.id}
               type={selectedLink.link.type ?? 'related-to'}
               onUpdate={onUpdateLinkType}
+              readOnly={!canEdit}
             />
           )}
-          {onUpdateLinkLabel && (
+          {(onUpdateLinkLabel || !canEdit) && (
             <ConnectionLabelField
               linkId={selectedLink.link.id}
               label={selectedLink.link.label ?? ''}
               onUpdate={onUpdateLinkLabel}
+              readOnly={!canEdit}
             />
           )}
-          <div className="inspector-actions">
-            {onDeleteLink && (
+          {canEdit && onDeleteLink && (
+            <div className="inspector-actions">
               <Button
                 type="button"
                 variant="destructive"
@@ -125,8 +130,8 @@ export function Inspector({
               >
                 Delete connection
               </Button>
-            )}
-          </div>
+            </div>
+          )}
         </aside>
       )
     }
@@ -159,34 +164,36 @@ export function Inspector({
             </div>
           ))}
         </dl>
-        <div className="inspector-actions">
-          {(onAlignSelected || onDistributeSelected) && (
-            <AlignPanel
-              onAlign={onAlignSelected}
-              onDistribute={onDistributeSelected}
-            />
-          )}
-          {onUnplace && (
-            <Button
-              type="button"
-              size="sm"
-              className="inspector-btn"
-              onClick={() => {
-                for (const { block } of selected) {
-                  onUnplace(block.id)
-                }
-              }}
-            >
-              Remove {selected.length} from board
-            </Button>
-          )}
-          {onDeleteBlocks && (
-            <ConfirmDeleteMultiButton
-              count={selected.length}
-              onDelete={() => onDeleteBlocks(selected.map((s) => s.block.id))}
-            />
-          )}
-        </div>
+        {canEdit && (
+          <div className="inspector-actions">
+            {(onAlignSelected || onDistributeSelected) && (
+              <AlignPanel
+                onAlign={onAlignSelected}
+                onDistribute={onDistributeSelected}
+              />
+            )}
+            {onUnplace && (
+              <Button
+                type="button"
+                size="sm"
+                className="inspector-btn"
+                onClick={() => {
+                  for (const { block } of selected) {
+                    onUnplace(block.id)
+                  }
+                }}
+              >
+                Remove {selected.length} from board
+              </Button>
+            )}
+            {onDeleteBlocks && (
+              <ConfirmDeleteMultiButton
+                count={selected.length}
+                onDelete={() => onDeleteBlocks(selected.map((s) => s.block.id))}
+              />
+            )}
+          </div>
+        )}
       </aside>
     )
   }
@@ -220,17 +227,19 @@ export function Inspector({
           blockId={block.id}
           name={groupData.name}
           memberCount={memberCount}
-          onRenameGroup={onRenameGroup}
+          onRenameGroup={canEdit ? onRenameGroup : undefined}
+          readOnly={!canEdit}
         />
       )}
 
-      {isObject && objectData && onUpdateObjectValues && (
+      {isObject && objectData && (onUpdateObjectValues || !canEdit) && (
         <ObjectEditPanel
           blockId={block.id}
           data={objectData}
           schema={objectSchema}
           onUpdateValues={onUpdateObjectValues}
-          onEditSchema={onEditSchema}
+          onEditSchema={canEdit ? onEditSchema : undefined}
+          readOnly={!canEdit}
         />
       )}
 
@@ -239,6 +248,7 @@ export function Inspector({
           placement={placement}
           onCommit={onUpdatePosition}
           blockId={block.id}
+          readOnly={!canEdit}
         />
       )}
 
@@ -253,28 +263,30 @@ export function Inspector({
         </div>
       </dl>
 
-      <div className="inspector-actions">
-        {placement && onUnplace && (
-          <Button
-            type="button"
-            size="sm"
-            className="inspector-btn"
-            onClick={() => onUnplace(block.id)}
-          >
-            Remove from board
-          </Button>
-        )}
-        {isGroup && onDeleteGroup && (
-          <ConfirmDeleteGroupButton groupId={block.id} onDeleteGroup={onDeleteGroup} />
-        )}
-        {!isGroup && onDeleteBlock && (
-          <ConfirmDeleteBlockButton
-            blockId={block.id}
-            kind={isObject ? objectSchema?.name ?? block.kind : block.kind}
-            onDeleteBlock={onDeleteBlock}
-          />
-        )}
-      </div>
+      {canEdit && (
+        <div className="inspector-actions">
+          {placement && onUnplace && (
+            <Button
+              type="button"
+              size="sm"
+              className="inspector-btn"
+              onClick={() => onUnplace(block.id)}
+            >
+              Remove from board
+            </Button>
+          )}
+          {isGroup && onDeleteGroup && (
+            <ConfirmDeleteGroupButton groupId={block.id} onDeleteGroup={onDeleteGroup} />
+          )}
+          {!isGroup && onDeleteBlock && (
+            <ConfirmDeleteBlockButton
+              blockId={block.id}
+              kind={isObject ? objectSchema?.name ?? block.kind : block.kind}
+              onDeleteBlock={onDeleteBlock}
+            />
+          )}
+        </div>
+      )}
     </aside>
   )
 }
@@ -283,10 +295,12 @@ function ConnectionTypeField({
   linkId,
   type,
   onUpdate,
+  readOnly = false,
 }: {
   linkId: string
   type: ConnectionType
-  onUpdate: (linkId: string, type: ConnectionType) => void
+  onUpdate?: (linkId: string, type: ConnectionType) => void
+  readOnly?: boolean
 }) {
   return (
     <div className="inspector-field">
@@ -295,11 +309,12 @@ function ConnectionTypeField({
       </label>
       <Select
         value={type}
+        disabled={readOnly}
         onValueChange={(v) => {
-          if (v !== null) onUpdate(linkId, v as ConnectionType)
+          if (!readOnly && v !== null) onUpdate?.(linkId, v as ConnectionType)
         }}
       >
-        <SelectTrigger id={`conn-type-${linkId}`} className="w-full">
+        <SelectTrigger id={`conn-type-${linkId}`} className="w-full" disabled={readOnly}>
           <SelectValue placeholder="Choose a type" />
         </SelectTrigger>
         <SelectContent>
@@ -328,10 +343,12 @@ function ConnectionLabelField({
   linkId,
   label,
   onUpdate,
+  readOnly = false,
 }: {
   linkId: string
   label: string
-  onUpdate: (linkId: string, label: string) => void
+  onUpdate?: (linkId: string, label: string) => void
+  readOnly?: boolean
 }) {
   const [value, setValue] = useState(label)
 
@@ -340,6 +357,7 @@ function ConnectionLabelField({
   }, [label])
 
   const commit = () => {
+    if (readOnly || !onUpdate) return
     if (value.trim() !== label) {
       onUpdate(linkId, value.trim())
     } else {
@@ -357,6 +375,7 @@ function ConnectionLabelField({
         className="inspector-input"
         placeholder="Optional note on the connection"
         value={value}
+        disabled={readOnly}
         onChange={(e) => setValue(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
@@ -436,11 +455,13 @@ function GroupPanel({
   name,
   memberCount,
   onRenameGroup,
+  readOnly = false,
 }: {
   blockId: string
   name: string
   memberCount: number
   onRenameGroup?: (blockId: string, name: string) => void
+  readOnly?: boolean
 }) {
   const [value, setValue] = useState(name)
 
@@ -449,6 +470,7 @@ function GroupPanel({
   }, [name])
 
   const commit = () => {
+    if (readOnly) return
     if (onRenameGroup && value.trim() && value.trim() !== name) {
       onRenameGroup(blockId, value)
     } else {
@@ -465,6 +487,7 @@ function GroupPanel({
         id={`group-name-${blockId}`}
         className="inspector-input"
         value={value}
+        disabled={readOnly}
         onChange={(e) => setValue(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
@@ -601,9 +624,10 @@ interface PositionFieldProps {
   blockId: string
   placement: ObservablePlacement
   onCommit: (blockId: string, x: number, y: number) => void
+  readOnly?: boolean
 }
 
-function PositionField({ blockId, placement, onCommit }: PositionFieldProps) {
+function PositionField({ blockId, placement, onCommit, readOnly = false }: PositionFieldProps) {
   const [x, setX] = useState(round(placement.positionX))
   const [y, setY] = useState(round(placement.positionY))
 
@@ -613,6 +637,7 @@ function PositionField({ blockId, placement, onCommit }: PositionFieldProps) {
   }, [placement.positionX, placement.positionY])
 
   const commit = () => {
+    if (readOnly) return
     const nx = Number.parseFloat(x)
     const ny = Number.parseFloat(y)
     if (!Number.isNaN(nx) && !Number.isNaN(ny)) {
@@ -633,6 +658,7 @@ function PositionField({ blockId, placement, onCommit }: PositionFieldProps) {
           className="inspector-pos-input"
           aria-label="X position"
           value={x}
+          disabled={readOnly}
           onInput={(e) => setX((e.target as HTMLInputElement).value)}
           onChange={() => undefined}
           onBlur={commit}
@@ -651,6 +677,7 @@ function PositionField({ blockId, placement, onCommit }: PositionFieldProps) {
           className="inspector-pos-input"
           aria-label="Y position"
           value={y}
+          disabled={readOnly}
           onInput={(e) => setY((e.target as HTMLInputElement).value)}
           onChange={() => undefined}
           onBlur={commit}

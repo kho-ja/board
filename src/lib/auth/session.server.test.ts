@@ -1,10 +1,29 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const { insertValuesMock, deleteWhereMock, setCookieMock } = vi.hoisted(() => ({
+  insertValuesMock: vi.fn().mockResolvedValue(undefined),
+  deleteWhereMock: vi.fn().mockResolvedValue(undefined),
+  setCookieMock: vi.fn(),
+}))
+
+vi.mock('#/db/client', () => ({
+  db: {
+    insert: vi.fn(() => ({ values: insertValuesMock })),
+    delete: vi.fn(() => ({ where: deleteWhereMock })),
+  },
+}))
+
+vi.mock('@tanstack/react-start/server', () => ({
+  getCookie: vi.fn(),
+  setCookie: setCookieMock,
+}))
 
 import {
   DEV_SESSION_COOKIE,
   PROD_SESSION_COOKIE,
   cookieOptions,
+  createSession,
   getSessionCookieName,
   hashToken,
 } from './session.server'
@@ -27,11 +46,11 @@ describe('session cookie security', () => {
   })
 
   describe('cookieOptions', () => {
-    it('configures secure: true and sameSite: none in production', () => {
+    it('configures secure: true and sameSite: lax in production', () => {
       const opts = cookieOptions('production')
       expect(opts).toEqual({
         httpOnly: true,
-        sameSite: 'none',
+        sameSite: 'lax',
         path: '/',
         secure: true,
       })
@@ -65,5 +84,75 @@ describe('session cookie security', () => {
       expect(hash1).toHaveLength(64)
       expect(hash1).toBe(hash2)
     })
+  })
+})
+
+describe('createSession opportunistic pruning', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    insertValuesMock.mockReset().mockResolvedValue(undefined)
+    deleteWhereMock.mockReset().mockResolvedValue(undefined)
+    setCookieMock.mockReset()
+  })
+
+  it('prunes expired sessions when the opportunistic roll hits (~1%)', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.005)
+
+    await createSession('user-1')
+    // Flush microtasks for fire-and-forget pruning
+    await Promise.resolve()
+
+    expect(insertValuesMock).toHaveBeenCalledTimes(1)
+    expect(setCookieMock).toHaveBeenCalledTimes(1)
+    expect(deleteWhereMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips pruning when the opportunistic roll misses', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+
+    await createSession('user-1')
+    await Promise.resolve()
+
+    expect(insertValuesMock).toHaveBeenCalledTimes(1)
+    expect(setCookieMock).toHaveBeenCalledTimes(1)
+    expect(deleteWhereMock).not.toHaveBeenCalled()
+  })
+
+  it('does not block session creation while pruning is pending', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    let resolvePrune: (() => void) | undefined
+    deleteWhereMock.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolvePrune = resolve
+        }),
+    )
+
+    await expect(createSession('user-1')).resolves.toBeUndefined()
+    await Promise.resolve()
+    expect(deleteWhereMock).toHaveBeenCalledTimes(1)
+
+    resolvePrune?.()
+  })
+
+  it('does not fail session creation when opportunistic pruning rejects', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    const consoleErrorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {})
+    const pruneError = new Error('db connection dropped')
+    deleteWhereMock.mockRejectedValueOnce(pruneError)
+
+    await expect(createSession('user-1')).resolves.toBeUndefined()
+    // Flush microtask chain (.then -> prune -> .catch)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(insertValuesMock).toHaveBeenCalledTimes(1)
+    expect(setCookieMock).toHaveBeenCalledTimes(1)
+    expect(deleteWhereMock).toHaveBeenCalledTimes(1)
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      '[session] opportunistic prune failed:',
+      pruneError,
+    )
   })
 })
