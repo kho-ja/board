@@ -165,6 +165,45 @@ describe('originCsrfMiddleware', () => {
     expect(blocked.response.status).toBe(403)
   })
 
+  it('fails closed with 403 in production when APP_ORIGIN is unset', async () => {
+    delete process.env.APP_ORIGIN
+    process.env.NODE_ENV = 'production'
+
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+      const request = new Request('https://board.example.com/_serverFn/save', {
+        method,
+        headers: { Origin: 'https://board.example.com' },
+      })
+
+      const { response, next } = await runMiddleware(request)
+
+      expect(next).not.toHaveBeenCalled()
+      expect(response.status).toBe(403)
+    }
+  })
+
+  it('allows matching Origin and rejects mismatching Origin in production when APP_ORIGIN is set', async () => {
+    process.env.NODE_ENV = 'production'
+    process.env.APP_ORIGIN = 'https://board.example.com'
+
+    const matching = new Request('http://127.0.0.1:3000/_serverFn/save', {
+      method: 'POST',
+      headers: { Origin: 'https://board.example.com' },
+    })
+    const mismatching = new Request('http://127.0.0.1:3000/_serverFn/save', {
+      method: 'POST',
+      headers: { Origin: 'https://evil.example.com' },
+    })
+
+    const allowed = await runMiddleware(matching)
+    const blocked = await runMiddleware(mismatching)
+
+    expect(allowed.next).toHaveBeenCalledTimes(1)
+    expect(allowed.response.status).toBe(200)
+    expect(blocked.next).not.toHaveBeenCalled()
+    expect(blocked.response.status).toBe(403)
+  })
+
   it('fails closed with 403 when APP_ORIGIN is malformed', async () => {
     process.env.APP_ORIGIN = 'not-a-url'
     const request = new Request('https://board.example.com/_serverFn/save', {

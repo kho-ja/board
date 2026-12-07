@@ -1,3 +1,4 @@
+import { resolveObjectFields } from '#/lib/board/object-fields'
 import type {
   BlockData,
   ConnectionType,
@@ -144,18 +145,7 @@ export function objectFieldsFromData(
   data: BlockData,
   types: readonly AiTypeInput[] = [],
 ): Record<string, FieldValue> {
-  if (!('values' in data)) return {}
-  const raw = (data.values ?? {}) as Record<string, FieldValue>
-  const schemaId = 'schemaId' in data ? data.schemaId : undefined
-  const typeDef = types.find((t) => t.id === schemaId || t.id === data.kind)
-  if (!typeDef) return { ...raw }
-
-  const fieldNameById = new Map(typeDef.fields.map((f) => [f.id, f.name]))
-  const resolved: Record<string, FieldValue> = {}
-  for (const [key, value] of Object.entries(raw)) {
-    resolved[fieldNameById.get(key) ?? key] = value
-  }
-  return resolved
+  return resolveObjectFields(data, types).fields
 }
 
 export function serializeBoardForAi(input: AiBoardInput): AiSnapshot {

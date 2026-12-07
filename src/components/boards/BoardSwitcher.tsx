@@ -4,12 +4,9 @@ import { Check, ChevronDown, LayoutGrid, LogOut, Pencil } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { useBoardAccess } from '#/components/boards/BoardAccessProvider'
+import { InlineBoardRenameForm } from '#/components/boards/InlineBoardRenameForm'
 import { signOut } from '#/lib/auth/sign-out'
-import {
-  MAX_BOARD_NAME_LENGTH,
-  listBoardsFn,
-  renameBoardFn,
-} from '#/lib/boards/boards.functions'
+import { listBoardsFn, renameBoardFn } from '#/lib/boards/boards.functions'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -20,7 +17,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
 
 /**
  * Board switcher.
@@ -35,9 +31,6 @@ export function BoardSwitcher({ boardId }: { boardId: string }) {
   const { canAdminister } = useBoardAccess()
 
   const [renaming, setRenaming] = useState(false)
-  const [draftName, setDraftName] = useState('')
-  const [renameError, setRenameError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
 
   const { data: boards = [] } = useQuery({
     queryKey: ['boards'],
@@ -48,44 +41,11 @@ export function BoardSwitcher({ boardId }: { boardId: string }) {
 
   useEffect(() => {
     setRenaming(false)
-    setDraftName('')
-    setRenameError(null)
   }, [boardId])
 
-  const startRename = () => {
-    setDraftName((current?.name ?? '').slice(0, MAX_BOARD_NAME_LENGTH))
-    setRenameError(null)
-    setRenaming(true)
-  }
-
-  const cancelRename = () => {
-    setRenaming(false)
-    setDraftName('')
-    setRenameError(null)
-  }
-
-  const submitRename = async (event: React.FormEvent) => {
-    event.preventDefault()
-    const trimmed = draftName.trim().slice(0, MAX_BOARD_NAME_LENGTH)
-    if (!trimmed) return
-    if (trimmed === current?.name) {
-      cancelRename()
-      return
-    }
-    setRenameError(null)
-    setSaving(true)
-    try {
-      await renameBoardFn({ data: { boardId, name: trimmed } })
-      await queryClient.invalidateQueries({ queryKey: ['boards'] })
-      setRenaming(false)
-      setDraftName('')
-    } catch (caught) {
-      setRenameError(
-        caught instanceof Error ? caught.message : 'Could not rename board.',
-      )
-    } finally {
-      setSaving(false)
-    }
+  const submitRename = async (name: string) => {
+    await renameBoardFn({ data: { boardId, name } })
+    await queryClient.invalidateQueries({ queryKey: ['boards'] })
   }
 
   const handleSignOut = async () => {
@@ -94,45 +54,13 @@ export function BoardSwitcher({ boardId }: { boardId: string }) {
 
   if (canAdminister && renaming) {
     return (
-      <form
-        onSubmit={(event) => void submitRename(event)}
-        className="flex items-center gap-1.5"
-      >
-        <Input
-          value={draftName}
-          onChange={(event) =>
-            setDraftName(event.target.value.slice(0, MAX_BOARD_NAME_LENGTH))
-          }
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.preventDefault()
-              cancelRename()
-            }
-          }}
-          aria-label="Board name"
-          maxLength={MAX_BOARD_NAME_LENGTH}
-          className="h-7 w-44 text-xs"
-          autoFocus
-          disabled={saving}
-        />
-        <Button type="submit" size="sm" disabled={saving || !draftName.trim()}>
-          Save
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={cancelRename}
-          disabled={saving}
-        >
-          Cancel
-        </Button>
-        {renameError && (
-          <span role="alert" className="text-xs text-destructive">
-            {renameError}
-          </span>
-        )}
-      </form>
+      <InlineBoardRenameForm
+        key={boardId}
+        initialName={current?.name ?? ''}
+        onSubmit={submitRename}
+        onCancel={() => setRenaming(false)}
+        layout="inline"
+      />
     )
   }
 
@@ -202,7 +130,7 @@ export function BoardSwitcher({ boardId }: { boardId: string }) {
           type="button"
           variant="ghost"
           size="sm"
-          onClick={startRename}
+          onClick={() => setRenaming(true)}
           title="Rename this board"
         >
           <Pencil className="size-3.5" />

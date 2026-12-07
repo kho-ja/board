@@ -2,10 +2,11 @@ import type {
   BlockData,
   FileBlockData,
   FileGroupBlockData,
-  ObjectBlockData,
   SchemaDef,
   TextBlockData,
 } from '#/types'
+
+import { resolveObjectFields } from './object-fields'
 
 export interface SearchableBlock {
   blockId: string
@@ -44,17 +45,11 @@ export function searchTermsForBlock(
   } else if (block.kind === 'file-group') {
     terms.push((block.data as FileGroupBlockData).name)
   } else {
-    const object = block.data as ObjectBlockData
-    const typeDef = types.find(
-      (t) => t.id === object.schemaId || t.id === block.kind,
-    )
-    if (typeDef?.name) terms.push(typeDef.name)
-    const fieldNameById = new Map(
-      (typeDef?.fields ?? []).map((f) => [f.id, f.name]),
-    )
-    for (const [key, value] of Object.entries(object.values ?? {})) {
+    const { schema, fields } = resolveObjectFields(block.data, types, block.kind)
+    if (schema?.name) terms.push(schema.name)
+    for (const [key, value] of Object.entries(fields)) {
       if (value == null) continue
-      terms.push(fieldNameById.get(key) ?? key, String(value))
+      terms.push(key, String(value))
     }
   }
   return terms

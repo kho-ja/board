@@ -116,9 +116,14 @@ export function handleBoardKeyDown(
   }
 }
 
+export type BoardPasteHandlers = Pick<
+  BoardShortcutHandlers,
+  'canEdit' | 'pasteFiles' | 'pasteText'
+>
+
 export function handleBoardPaste(
   event: ClipboardEvent,
-  h: BoardShortcutHandlers,
+  h: BoardPasteHandlers,
 ): void {
   if (!h.canEdit || isTypingTarget(event.target)) return
   const clipboardData = event.clipboardData

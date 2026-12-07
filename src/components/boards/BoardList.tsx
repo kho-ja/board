@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 
-import { MAX_BOARD_NAME_LENGTH } from '#/lib/boards/boards.functions'
+import { InlineBoardRenameForm } from '#/components/boards/InlineBoardRenameForm'
 import type { BoardRole } from '#/lib/boards/roles'
 import {
   AlertDialog,
@@ -15,7 +15,6 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 
 /**
@@ -54,9 +53,6 @@ export function BoardList({
   onDelete: (boardId: string) => Promise<void> | void
 }) {
   const [renamingId, setRenamingId] = useState<string | null>(null)
-  const [draftName, setDraftName] = useState('')
-  const [renameError, setRenameError] = useState<string | null>(null)
-  const [renaming, setRenaming] = useState(false)
   const [deletingBoard, setDeletingBoard] = useState<BoardListItem | null>(null)
   const [deleting, setDeleting] = useState(false)
 
@@ -68,44 +64,6 @@ export function BoardList({
       setDeletingBoard(null)
     } finally {
       setDeleting(false)
-    }
-  }
-
-  const startRename = (board: BoardListItem) => {
-    setRenamingId(board.id)
-    setDraftName(board.name.slice(0, MAX_BOARD_NAME_LENGTH))
-    setRenameError(null)
-  }
-
-  const cancelRename = () => {
-    setRenamingId(null)
-    setDraftName('')
-    setRenameError(null)
-  }
-
-  const submitRename = async (
-    event: React.FormEvent,
-    board: BoardListItem,
-  ) => {
-    event.preventDefault()
-    const trimmed = draftName.trim().slice(0, MAX_BOARD_NAME_LENGTH)
-    if (!trimmed) return
-    if (trimmed === board.name) {
-      cancelRename()
-      return
-    }
-    setRenameError(null)
-    setRenaming(true)
-    try {
-      await onRename(board.id, trimmed)
-      setRenamingId(null)
-      setDraftName('')
-    } catch (caught) {
-      setRenameError(
-        caught instanceof Error ? caught.message : 'Could not rename board.',
-      )
-    } finally {
-      setRenaming(false)
     }
   }
 
@@ -154,53 +112,12 @@ export function BoardList({
           >
             <div className="flex items-start justify-between gap-3">
               {isRenaming ? (
-                <form
-                  onSubmit={(event) => void submitRename(event, board)}
-                  className="flex min-w-0 flex-1 flex-col gap-2"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <Input
-                      value={draftName}
-                      onChange={(event) =>
-                        setDraftName(
-                          event.target.value.slice(0, MAX_BOARD_NAME_LENGTH),
-                        )
-                      }
-                      onKeyDown={(event) => {
-                        if (event.key === 'Escape') {
-                          event.preventDefault()
-                          cancelRename()
-                        }
-                      }}
-                      aria-label="Board name"
-                      maxLength={MAX_BOARD_NAME_LENGTH}
-                      className="h-8 min-w-0 flex-1"
-                      autoFocus
-                      disabled={renaming}
-                    />
-                    <Button
-                      type="submit"
-                      size="sm"
-                      disabled={renaming || !draftName.trim()}
-                    >
-                      Save
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={cancelRename}
-                      disabled={renaming}
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                  {renameError && (
-                    <p role="alert" className="text-xs text-destructive">
-                      {renameError}
-                    </p>
-                  )}
-                </form>
+                <InlineBoardRenameForm
+                  key={board.id}
+                  initialName={board.name}
+                  onSubmit={(name) => onRename(board.id, name)}
+                  onCancel={() => setRenamingId(null)}
+                />
               ) : (
                 <Link
                   to="/boards/$boardId"
@@ -229,7 +146,7 @@ export function BoardList({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => startRename(board)}
+                    onClick={() => setRenamingId(board.id)}
                   >
                     Rename
                   </Button>
