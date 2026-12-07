@@ -1,4 +1,5 @@
 import { useLiveQuery } from '@tanstack/react-db'
+import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 
@@ -75,7 +76,12 @@ import type {
 import type { Collections } from '#/collections'
 import { getCollections } from '#/collections'
 import { BoardAccessProvider } from '#/components/boards/BoardAccessProvider'
-import { canEditBoard, type BoardRole } from '#/lib/boards/roles'
+import { ShareDialog } from '#/components/boards/ShareDialog'
+import {
+  canAdministerBoard,
+  canEditBoard,
+  type BoardRole,
+} from '#/lib/boards/roles'
 import { currentUserFn } from '#/lib/auth/auth.functions'
 import { BOARD_NOT_FOUND } from '#/lib/boards/board-errors'
 import { listBoardsFn } from '#/lib/boards/boards.functions'
@@ -227,11 +233,14 @@ interface BoardProps {
 }
 
 function Board({ blocks, placements, memberships, links, unplaced, types, views, collections, boardId, role }: BoardProps) {
+  const queryClient = useQueryClient()
   const { ref: containerRef, width, height } = useElementSize<HTMLDivElement>()
   const { viewport, setViewport } = useViewport()
   // A viewer gets a read-only board: the server rejects their writes too, so
   // this only keeps the UI from offering what would fail.
   const canEdit = canEditBoard(role)
+  const canAdminister = canAdministerBoard(role)
+  const [sharingBoardId, setSharingBoardId] = useState<string | null>(null)
   const [tool, setTool] = useState<Tool>('move')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null)
@@ -2044,6 +2053,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
           onExportJson={handleExportJson}
           onImportBoardFile={handleImportBoardFile}
           onExportPng={handleExportPng}
+          onShare={canAdminister ? () => setSharingBoardId(boardId) : undefined}
           boardId={boardId}
           canEdit={canEdit}
         />
@@ -2212,6 +2222,13 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
         unplacedBlockIds={unplacedBlockIds}
         onClose={() => setSearchOpen(false)}
         onSelect={focusBlock}
+      />
+      <ShareDialog
+        boardId={canAdminister && sharingBoardId === boardId ? boardId : null}
+        onClose={() => setSharingBoardId(null)}
+        onChanged={() =>
+          void queryClient.invalidateQueries({ queryKey: ['boards'] })
+        }
       />
       </div>
     </BoardAccessProvider>
