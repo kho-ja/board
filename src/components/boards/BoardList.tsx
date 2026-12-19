@@ -1,6 +1,18 @@
 import { Link } from '@tanstack/react-router'
+import { useState } from 'react'
 
+import { InlineBoardRenameForm } from '#/components/boards/InlineBoardRenameForm'
 import type { BoardRole } from '#/lib/boards/roles'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -31,13 +43,30 @@ export function BoardList({
   fetching,
   boards,
   onShare,
+  onRename,
   onDelete,
 }: {
   fetching: boolean
   boards: BoardListItem[]
   onShare: (boardId: string) => void
-  onDelete: (boardId: string) => void
+  onRename: (boardId: string, name: string) => Promise<void> | void
+  onDelete: (boardId: string) => Promise<void> | void
 }) {
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [deletingBoard, setDeletingBoard] = useState<BoardListItem | null>(null)
+  const [deleting, setDeleting] = useState(false)
+
+  const confirmDelete = async () => {
+    if (!deletingBoard) return
+    setDeleting(true)
+    try {
+      await onDelete(deletingBoard.id)
+      setDeletingBoard(null)
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   if (fetching) {
     return (
       <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true">
@@ -72,56 +101,107 @@ export function BoardList({
   }
 
   return (
-    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {boards.map((board) => (
-        <li
-          key={board.id}
-          className="flex flex-col rounded-2xl border border-border bg-card p-5 transition-shadow hover:shadow-sm"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <Link
-              to="/boards/$boardId"
-              params={{ boardId: board.id }}
-              className="text-base font-bold text-foreground hover:underline"
+    <>
+      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {boards.map((board) => {
+        const isRenaming = renamingId === board.id
+        return (
+          <li
+            key={board.id}
+            className="flex flex-col rounded-2xl border border-border bg-card p-5 transition-shadow hover:shadow-sm"
+          >
+            <div className="flex items-start justify-between gap-3">
+              {isRenaming ? (
+                <InlineBoardRenameForm
+                  key={board.id}
+                  initialName={board.name}
+                  onSubmit={(name) => onRename(board.id, name)}
+                  onCancel={() => setRenamingId(null)}
+                />
+              ) : (
+                <Link
+                  to="/boards/$boardId"
+                  params={{ boardId: board.id }}
+                  className="text-base font-bold text-foreground hover:underline"
+                >
+                  {board.name}
+                </Link>
+              )}
+              <Badge variant="secondary">{ROLE_LABEL[board.role]}</Badge>
+            </div>
+
+            <p className="mt-1 text-xs text-muted-foreground">
+              {board.ownerEmail ? `Owner ${board.ownerEmail}` : 'Shared board'}
+            </p>
+
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <Link to="/boards/$boardId" params={{ boardId: board.id }}>
+                <Button type="button" variant="outline" size="sm">
+                  Open
+                </Button>
+              </Link>
+              {board.role === 'owner' && (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setRenamingId(board.id)}
+                  >
+                    Rename
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onShare(board.id)}
+                  >
+                    Share
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setDeletingBoard(board)}
+                  >
+                    Delete
+                  </Button>
+                </>
+              )}
+            </div>
+          </li>
+        )
+      })}
+      </ul>
+
+      <AlertDialog
+        open={!!deletingBoard}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeletingBoard(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Delete “{deletingBoard?.name}”?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes the board and everything on it. This
+              action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deleting}
+              onClick={() => void confirmDelete()}
             >
-              {board.name}
-            </Link>
-            <Badge variant="secondary">{ROLE_LABEL[board.role]}</Badge>
-          </div>
-
-          <p className="mt-1 text-xs text-muted-foreground">
-            {board.ownerEmail ? `Owner ${board.ownerEmail}` : 'Shared board'}
-          </p>
-
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Link to="/boards/$boardId" params={{ boardId: board.id }}>
-              <Button type="button" variant="outline" size="sm">
-                Open
-              </Button>
-            </Link>
-            {board.role === 'owner' && (
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => onShare(board.id)}
-                >
-                  Share
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onDelete(board.id)}
-                >
-                  Delete
-                </Button>
-              </>
-            )}
-          </div>
-        </li>
-      ))}
-    </ul>
+              {deleting ? 'Deleting…' : 'Delete board'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   )
 }

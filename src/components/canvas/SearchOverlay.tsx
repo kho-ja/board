@@ -3,15 +3,10 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   DEFAULT_SEARCH_LIMIT,
   searchBlocks,
+  searchTermsForBlock,
   type SearchableBlock,
 } from '#/lib/board/search'
-import type {
-  FileBlockData,
-  FileGroupBlockData,
-  ObjectBlockData,
-  SchemaDef,
-  TextBlockData,
-} from '#/types'
+import type { ObjectBlockData, SchemaDef } from '#/types'
 import type { ObservableBlock } from './BlockShell'
 import { blockTitle } from './BlockRenderer'
 import {
@@ -34,24 +29,6 @@ function captionFor(block: ObservableBlock, types: readonly SchemaDef[]): string
   if (block.kind === 'text') return 'Text'
   const object = data as ObjectBlockData
   return types.find((t) => t.id === object.schemaId || t.id === block.kind)?.name ?? 'Object'
-}
-
-function termsFor(block: ObservableBlock, types: readonly SchemaDef[]): string[] {
-  const terms = [blockTitle(block, types), block.kind]
-  if (block.kind === 'text') {
-    terms.push((block.data as TextBlockData).markdown)
-  } else if (block.kind === 'file') {
-    terms.push((block.data as FileBlockData).name)
-  } else if (block.kind === 'file-group') {
-    terms.push((block.data as FileGroupBlockData).name)
-  } else {
-    const object = block.data as ObjectBlockData
-    for (const [key, value] of Object.entries(object.values ?? {})) {
-      if (value == null) continue
-      terms.push(key, String(value))
-    }
-  }
-  return terms
 }
 
 function Highlighted({ text, query }: { text: string; query: string }) {
@@ -89,12 +66,15 @@ export function SearchOverlay({
 
   const items = useMemo<SearchableBlock[]>(
     () =>
-      blocks.map((block) => ({
-        blockId: block.id,
-        title: blockTitle(block, types),
-        caption: captionFor(block, types),
-        terms: termsFor(block, types),
-      })),
+      blocks.map((block) => {
+        const title = blockTitle(block, types)
+        return {
+          blockId: block.id,
+          title,
+          caption: captionFor(block, types),
+          terms: searchTermsForBlock(block, types, title),
+        }
+      }),
     [blocks, types],
   )
 

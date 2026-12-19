@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import type { DragEvent as ReactDragEvent, ReactNode, RefObject } from 'react'
 
+import { useBoardAccess } from '#/components/boards/BoardAccessProvider'
 import { matrix, screenToWorld } from '#/lib/canvas/transform'
 import type { Vec, WorldRect } from '#/lib/canvas/transform'
 import { usePanZoom } from './usePanZoom'
@@ -74,6 +75,7 @@ export function Canvas({
   onRemoveFromGroup,
   children,
 }: CanvasProps) {
+  const { canEdit } = useBoardAccess()
   const { viewport, setViewport } = useViewport()
   const worldRef = useRef<HTMLDivElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
@@ -109,24 +111,25 @@ export function Canvas({
   }
 
   const onDragEnter = (e: ReactDragEvent<HTMLDivElement>) => {
-    if (!dropHasContent(e)) return
+    if (!canEdit || !dropHasContent(e)) return
     e.preventDefault()
     dragDepthRef.current += 1
     setDragOver(true)
   }
 
   const onDragOver = (e: ReactDragEvent<HTMLDivElement>) => {
-    if (!dropHasContent(e)) return
+    if (!canEdit || !dropHasContent(e)) return
     e.preventDefault()
   }
 
   const onDragLeave = (e: ReactDragEvent<HTMLDivElement>) => {
-    if (!dropHasContent(e)) return
+    if (!canEdit || !dropHasContent(e)) return
     dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
     if (dragDepthRef.current === 0) setDragOver(false)
   }
 
   const onDrop = (e: ReactDragEvent<HTMLDivElement>) => {
+    if (!canEdit) return
     const payload = dropPayload(e)
     if (!payload) return
     e.preventDefault()

@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/context-menu'
 
 import { BlockRenderer } from './BlockRenderer'
+import { useBoardAccess } from '#/components/boards/BoardAccessProvider'
 import { useViewport } from './ViewportProvider'
 import type { Tool } from './tools'
 
@@ -121,6 +122,7 @@ export function BlockShell({
   isGroupDropTarget = false,
   onEditSchema,
 }: BlockShellProps) {
+  const { canEdit } = useBoardAccess()
   const { viewport } = useViewport()
 
   const elRef = useRef<HTMLDivElement>(null)
@@ -158,7 +160,7 @@ export function BlockShell({
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || editing) return
 
-    if (tool === 'link' || isConnecting) {
+    if (canEdit && (tool === 'link' || isConnecting)) {
       e.stopPropagation()
       onConnectClick?.(block.id)
       return
@@ -169,6 +171,12 @@ export function BlockShell({
     if (e.metaKey || e.ctrlKey || e.shiftKey) {
       e.stopPropagation()
       onToggleSelect?.(block.id)
+      return
+    }
+
+    if (!canEdit) {
+      onSelect?.(block.id)
+      e.stopPropagation()
       return
     }
 
@@ -235,7 +243,10 @@ export function BlockShell({
     const drag = dragRef.current
     if (!drag || drag.pointerId !== e.pointerId) return
 
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+    if (
+      typeof e.currentTarget.hasPointerCapture === 'function' &&
+      e.currentTarget.hasPointerCapture(e.pointerId)
+    ) {
       try {
         e.currentTarget.releasePointerCapture(e.pointerId)
       } catch {
@@ -290,7 +301,8 @@ export function BlockShell({
   const isText = block.kind === 'text'
   const isGroup = block.kind === 'file-group'
   const isObject = !isText && !isGroup && block.kind !== 'file'
-  const canReceiveDrop = isGroup && (Boolean(onDropFilesOnGroup) || Boolean(onDropBlockOnGroup))
+  const canReceiveDrop =
+    canEdit && isGroup && (Boolean(onDropFilesOnGroup) || Boolean(onDropBlockOnGroup))
 
   // M17 — right-click view switcher: only kinds registered in the views
   // registry get a menu (files in v1). The stored view falls back to the
@@ -304,11 +316,13 @@ export function BlockShell({
   const currentView = fileView
 
   const chooseView = (viewId: string, active: boolean) => {
+    if (!canEdit) return
     if (!active && onBlockViewChange) onBlockViewChange(block.id, viewId)
   }
 
   const enterEdit = (e: React.MouseEvent) => {
     e.stopPropagation()
+    if (!canEdit) return
     if (isText) {
       setEditing(true)
     } else if (isGroup) {
@@ -322,13 +336,15 @@ export function BlockShell({
     }
   }
 
-  const blockHint = isText
-    ? 'Double-click to edit text'
-    : isGroup
-      ? 'Double-click to toggle group layout (card/list)'
-      : isObject
-        ? 'Double-click to edit object type schema'
-        : undefined
+  const blockHint = !canEdit
+    ? undefined
+    : isText
+      ? 'Double-click to edit text'
+      : isGroup
+        ? 'Double-click to toggle group layout (card/list)'
+        : isObject
+          ? 'Double-click to edit object type schema'
+          : undefined
 
   const commitText = (markdown: string) => {
     setEditing(false)
@@ -414,7 +430,7 @@ export function BlockShell({
             schema={schema}
             members={members}
             onGroupViewChange={
-              onGroupViewChange ? (view) => onGroupViewChange(block.id, view) : undefined
+              canEdit && onGroupViewChange ? (view) => onGroupViewChange(block.id, view) : undefined
             }
             onMemberClick={onMemberClick}
             fromGroupId={isGroup ? block.id : undefined}
@@ -424,38 +440,42 @@ export function BlockShell({
               {Math.round(placement.positionX)}, {Math.round(placement.positionY)}
             </p>
           )}
-          <div
-            className="block-port block-port-top"
-            title="Connect"
-            onPointerDown={(e) => {
-              e.stopPropagation()
-              onStartConnect?.(block.id, 'top', { x: e.clientX, y: e.clientY })
-            }}
-          />
-          <div
-            className="block-port block-port-right"
-            title="Connect"
-            onPointerDown={(e) => {
-              e.stopPropagation()
-              onStartConnect?.(block.id, 'right', { x: e.clientX, y: e.clientY })
-            }}
-          />
-          <div
-            className="block-port block-port-bottom"
-            title="Connect"
-            onPointerDown={(e) => {
-              e.stopPropagation()
-              onStartConnect?.(block.id, 'bottom', { x: e.clientX, y: e.clientY })
-            }}
-          />
-          <div
-            className="block-port block-port-left"
-            title="Connect"
-            onPointerDown={(e) => {
-              e.stopPropagation()
-              onStartConnect?.(block.id, 'left', { x: e.clientX, y: e.clientY })
-            }}
-          />
+          {canEdit && (
+            <>
+              <div
+                className="block-port block-port-top"
+                title="Connect"
+                onPointerDown={(e) => {
+                  e.stopPropagation()
+                  onStartConnect?.(block.id, 'top', { x: e.clientX, y: e.clientY })
+                }}
+              />
+              <div
+                className="block-port block-port-right"
+                title="Connect"
+                onPointerDown={(e) => {
+                  e.stopPropagation()
+                  onStartConnect?.(block.id, 'right', { x: e.clientX, y: e.clientY })
+                }}
+              />
+              <div
+                className="block-port block-port-bottom"
+                title="Connect"
+                onPointerDown={(e) => {
+                  e.stopPropagation()
+                  onStartConnect?.(block.id, 'bottom', { x: e.clientX, y: e.clientY })
+                }}
+              />
+              <div
+                className="block-port block-port-left"
+                title="Connect"
+                onPointerDown={(e) => {
+                  e.stopPropagation()
+                  onStartConnect?.(block.id, 'left', { x: e.clientX, y: e.clientY })
+                }}
+              />
+            </>
+          )}
         </>
       )}
     </ContextMenuTrigger>
@@ -464,7 +484,7 @@ export function BlockShell({
   return (
     <ContextMenu>
       {shell}
-      {kindViews.length > 0 && (
+      {canEdit && kindViews.length > 0 && (
         <ContextMenuContent side="right" align="start" sideOffset={0} alignOffset={0}>
             <ContextMenuRadioGroup
               value={currentView ?? ''}

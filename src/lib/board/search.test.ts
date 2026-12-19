@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
+import type { BlockData, SchemaDef } from '#/types'
+
 import {
   DEFAULT_SEARCH_LIMIT,
   matchesQuery,
   searchBlocks,
+  searchTermsForBlock,
   type SearchableBlock,
 } from './search'
 
@@ -101,5 +104,83 @@ describe('searchBlocks', () => {
   it('flags whether the title itself matched for highlighting', () => {
     const results = searchBlocks('titan', sample)
     expect(results[0].matchTitle).toBe(true)
+  })
+})
+
+describe('searchTermsForBlock', () => {
+  const taskSchema: SchemaDef = {
+    id: 'type-task',
+    name: 'Task',
+    fields: [
+      { id: 'f-assignee', name: 'Assignee', fieldType: 'text' },
+      { id: 'f-priority', name: 'Priority', fieldType: 'text' },
+    ],
+  }
+
+  it('indexes custom object fields by human-readable field name so Board Search matches them', () => {
+    const block = {
+      kind: 'type-task',
+      data: {
+        kind: 'type-task',
+        schemaId: 'type-task',
+        values: {
+          'f-assignee': 'Ada',
+          'f-priority': 'High',
+        },
+      } as BlockData,
+    }
+    const searchable = item(
+      'o1',
+      'Task: Ada',
+      searchTermsForBlock(block, [taskSchema], 'Task: Ada'),
+      'Task',
+    )
+
+    expect(searchBlocks('priority', [searchable]).map((r) => r.blockId)).toEqual(['o1'])
+    expect(searchBlocks('assignee ada', [searchable]).map((r) => r.blockId)).toEqual(['o1'])
+    expect(searchBlocks('f-priority', [searchable])).toEqual([])
+  })
+
+  it('preserves raw keys for orphaned fields whose schema definition was removed', () => {
+    const blockWithRemovedField = {
+      kind: 'type-task',
+      data: {
+        kind: 'type-task',
+        schemaId: 'type-task',
+        values: {
+          'f-assignee': 'Ada',
+          'f-legacy-note': 'Keep me',
+        },
+      } as BlockData,
+    }
+    const blockWithMissingSchema = {
+      kind: 'deleted-type',
+      data: {
+        kind: 'deleted-type',
+        schemaId: 'deleted-type',
+        values: {
+          'f-orphan-key': 'Still searchable',
+        },
+      } as BlockData,
+    }
+
+    const items = [
+      item(
+        'o1',
+        'Task: Ada',
+        searchTermsForBlock(blockWithRemovedField, [taskSchema], 'Task: Ada'),
+        'Task',
+      ),
+      item(
+        'o2',
+        'deleted-type: Still searchable',
+        searchTermsForBlock(blockWithMissingSchema, [taskSchema], 'deleted-type: Still searchable'),
+        'Object',
+      ),
+    ]
+
+    expect(searchBlocks('f-legacy-note', items).map((r) => r.blockId)).toEqual(['o1'])
+    expect(searchBlocks('keep me', items).map((r) => r.blockId)).toEqual(['o1'])
+    expect(searchBlocks('f-orphan-key', items).map((r) => r.blockId)).toEqual(['o2'])
   })
 })

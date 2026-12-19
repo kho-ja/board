@@ -1,5 +1,6 @@
 import { FILE_ICON } from '#/blocks/file/FileCard'
 import { formatBytes } from '#/blocks/file/FileCard'
+import { useBoardAccess } from '#/components/boards/BoardAccessProvider'
 import type { ObservableBlock } from '#/components/canvas/BlockShell'
 import { Button } from '@/components/ui/button'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -26,7 +27,9 @@ export function FileGroupBlock({
   onMemberClick,
   fromGroupId,
 }: FileGroupBlockProps) {
+  const { canEdit } = useBoardAccess()
   const view = data.currentView
+  const canToggleView = canEdit && Boolean(onViewChange)
 
   return (
     <div className="file-group-block">
@@ -52,7 +55,9 @@ export function FileGroupBlock({
           variant="outline"
           value={[view]}
           multiple={false}
+          disabled={!canToggleView}
           onValueChange={(values) => {
+            if (!canToggleView) return
             const next = values[0]
             if (next) onViewChange?.(next as 'card' | 'list')
           }}
@@ -73,7 +78,9 @@ export function FileGroupBlock({
 
       <div className="file-group-body" data-view={view}>
         {members.length === 0 ? (
-          <p className="file-group-empty">Drop files here to add</p>
+          <p className="file-group-empty">
+            {canEdit ? 'Drop files here to add' : 'No files in this group'}
+          </p>
         ) : view === 'card' ? (
           <ul className="file-group-cards">
             {members.map((member) => (
@@ -120,6 +127,7 @@ function FileGroupMember({
   fromGroupId,
   list = false,
 }: FileGroupMemberProps) {
+  const { canEdit } = useBoardAccess()
   const data = member.data as FileBlockData
   return (
     <li>
@@ -131,12 +139,16 @@ function FileGroupMember({
         onPointerDown={(e) => e.stopPropagation()}
         onClick={() => onMemberClick?.(member.id)}
         title={data.name}
-        draggable="true"
-        onDragStart={(e) => {
-          e.dataTransfer.setData(BLOCK_ID_MIME, member.id)
-          if (fromGroupId) e.dataTransfer.setData(FROM_GROUP_MIME, fromGroupId)
-          e.dataTransfer.effectAllowed = 'copy'
-        }}
+        draggable={canEdit}
+        onDragStart={
+          canEdit
+            ? (e) => {
+                e.dataTransfer.setData(BLOCK_ID_MIME, member.id)
+                if (fromGroupId) e.dataTransfer.setData(FROM_GROUP_MIME, fromGroupId)
+                e.dataTransfer.effectAllowed = 'copy'
+              }
+            : undefined
+        }
       >
         <span className="file-group-member-icon">{FILE_ICON}</span>
         <span className="file-group-member-name">{data.name}</span>

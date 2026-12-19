@@ -207,4 +207,49 @@ describe('serializeBoardForAi', () => {
     const snapshot = serializeBoardForAi(base)
     expect(() => JSON.stringify(snapshot)).not.toThrow()
   })
+
+  it('resolves custom object field IDs to human-readable field names', () => {
+    const snapshot = serializeBoardForAi({
+      blocks: [
+        objectBlock('o1', 'task', {
+          'f-assignee': 'Ada',
+          'f-priority': 1,
+        }),
+      ],
+      placements: [],
+      links: [],
+      memberships: [],
+      types: [objectType('task', 'Task')],
+    })
+    expect(snapshot.blocks[0]?.fields).toEqual({
+      Assignee: 'Ada',
+      Priority: 1,
+    })
+  })
+
+  it('preserves orphaned custom object field keys when removed from schema or schema is missing', () => {
+    const snapshot = serializeBoardForAi({
+      blocks: [
+        objectBlock('o1', 'task', {
+          'f-assignee': 'Ada',
+          'f-removed-uuid': 'Legacy note',
+        }),
+        objectBlock('o2', 'deleted-schema', {
+          'f-orphan-only': 'Kept verbatim',
+        }),
+      ],
+      placements: [],
+      links: [],
+      memberships: [],
+      types: [objectType('task', 'Task')],
+    })
+    const byId = new Map(snapshot.blocks.map((b) => [b.id, b]))
+    expect(byId.get('o1')?.fields).toEqual({
+      Assignee: 'Ada',
+      'f-removed-uuid': 'Legacy note',
+    })
+    expect(byId.get('o2')?.fields).toEqual({
+      'f-orphan-only': 'Kept verbatim',
+    })
+  })
 })

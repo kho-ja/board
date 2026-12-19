@@ -1,3 +1,4 @@
+import { resolveObjectFields } from '#/lib/board/object-fields'
 import type {
   BlockData,
   ConnectionType,
@@ -142,11 +143,9 @@ export function blockBodyFromData(data: BlockData): string {
 
 export function objectFieldsFromData(
   data: BlockData,
+  types: readonly AiTypeInput[] = [],
 ): Record<string, FieldValue> {
-  if ('values' in data) {
-    return (data.values ?? {}) as Record<string, FieldValue>
-  }
-  return {}
+  return resolveObjectFields(data, types).fields
 }
 
 export function serializeBoardForAi(input: AiBoardInput): AiSnapshot {
@@ -164,7 +163,7 @@ export function serializeBoardForAi(input: AiBoardInput): AiSnapshot {
       kind: block.kind,
       title: blockTitleFromData(block.kind, block.data, input.types),
       body: blockBodyFromData(block.data),
-      fields: objectFieldsFromData(block.data),
+      fields: objectFieldsFromData(block.data, input.types),
       flags,
     }
   })
