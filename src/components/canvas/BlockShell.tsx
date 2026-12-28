@@ -5,7 +5,7 @@ import type { BlockData, FileBlockData, FileGroupBlockData, SchemaDef, Vec } fro
 import type { TextBlockData } from '#/types'
 import type { PortSide } from '#/lib/canvas/geometry'
 import type { BlockViewDef } from '#/lib/blocks/views'
-import { FILE_DEFAULT_VIEW, resolveView, viewsForKind } from '#/lib/blocks/views'
+import { FILE_DEFAULT_VIEW, isGroupView, resolveView, viewsForKind } from '#/lib/blocks/views'
 import { TextBlockEditor } from '#/blocks/text/TextBlock'
 
 import {
@@ -318,9 +318,7 @@ export const BlockShell = memo(function BlockShell({
   // M17 — right-click view switcher: only kinds registered in the views
   // registry get a menu (files in v1). The stored view falls back to the
   // kind's default; the shell advertises the effective view via data-view.
-  const kindViews = isGroup
-    ? [{ id: 'card', label: 'Card' }, { id: 'list', label: 'List' }]
-    : viewsForKind(block.kind)
+  const kindViews = viewsForKind(block.kind)
   const storedView = (block.data as Partial<FileBlockData>).view
   const fileView =
     block.kind === 'file'
@@ -331,8 +329,8 @@ export const BlockShell = memo(function BlockShell({
   const chooseView = (viewId: string, active: boolean) => {
     if (!canEdit) return
     if (active) return
-    if (isGroup && (viewId === 'card' || viewId === 'list')) {
-      onGroupViewChange?.(block.id, viewId)
+    if (isGroup) {
+      if (isGroupView(viewId)) onGroupViewChange?.(block.id, viewId)
     } else {
       onBlockViewChange?.(block.id, viewId)
     }

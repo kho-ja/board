@@ -220,6 +220,23 @@ describe('BlockShell viewer read-only enforcement', () => {
     expect(shell.classList.contains('is-editing')).toBe(false)
   })
 
+  it('starts a new connection from the clicked block during an existing draft', () => {
+    const { shell, onConnectClick } = renderBlockWithRole('editor', textBlock, { isConnecting: true })
+    fireEvent.contextMenu(shell)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Connect from here' }))
+    expect(onConnectClick).toHaveBeenCalledWith(textBlock.id, true)
+  })
+
+  it('removes only the placement without deleting the block', () => {
+    const onUnplace = vi.fn()
+    const onDeleteBlock = vi.fn()
+    const { shell } = renderBlockWithRole('editor', fileBlock, { onUnplace, onDeleteBlock })
+    fireEvent.contextMenu(shell)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove from board' }))
+    expect(onUnplace).toHaveBeenCalledWith(fileBlock.id)
+    expect(onDeleteBlock).not.toHaveBeenCalled()
+  })
+
   it('switches group layouts independently of file views', () => {
     const { shell, onGroupViewChange, onBlockViewChange } = renderBlockWithRole('editor', groupBlock)
     fireEvent.contextMenu(shell)

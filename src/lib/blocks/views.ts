@@ -1,14 +1,9 @@
-import type { FileView } from '#/types'
+import type { FileGroupBlockData, FileView } from '#/types'
 
 /**
  * M17 — the block-view registry. A view is a purely presentational projection:
  * it decides which parts of a block's existing data are rendered, never what
- * the data is. Each block kind ships a small fixed set; a block stores its
- * active view in its own `data.view` and falls back to the kind default.
- *
- * v1 ships file views only (card/content/meta); text, card, and group kinds
- * keep today's hard-coded rendering until their views land (group already has
- * its own card/list toggle for layout).
+ * the data is. Files persist data.view and groups persist data.currentView.
  */
 export interface BlockViewDef {
   id: string
@@ -23,8 +18,18 @@ export const FILE_VIEWS: readonly BlockViewDef[] = [
 
 export const FILE_DEFAULT_VIEW: FileView = 'card'
 
+const GROUP_VIEWS = [
+  { id: 'card', label: 'Card' },
+  { id: 'list', label: 'List' },
+] as const satisfies readonly { id: FileGroupBlockData['currentView']; label: string }[]
+
+export function isGroupView(id: string): id is FileGroupBlockData['currentView'] {
+  return GROUP_VIEWS.some((view) => view.id === id)
+}
+
 const KIND_VIEWS: Readonly<Record<string, readonly BlockViewDef[]>> = {
   file: FILE_VIEWS,
+  'file-group': GROUP_VIEWS,
 }
 
 /** The switchable views a block kind offers (empty = no view menu yet). */
