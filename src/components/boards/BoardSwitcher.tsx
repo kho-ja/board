@@ -1,3 +1,4 @@
+import { boardListQuery } from '#/lib/boards/board-list-query'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Check, ChevronDown, LayoutGrid, LogOut, Pencil } from 'lucide-react'
@@ -6,7 +7,7 @@ import { useEffect, useState } from 'react'
 import { useBoardAccess } from '#/components/boards/BoardAccessProvider'
 import { InlineBoardRenameForm } from '#/components/boards/InlineBoardRenameForm'
 import { signOut } from '#/lib/auth/sign-out'
-import { listBoardsFn, renameBoardFn } from '#/lib/boards/boards.functions'
+import { renameBoardFn } from '#/lib/boards/boards.functions'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -32,10 +33,7 @@ export function BoardSwitcher({ boardId }: { boardId: string }) {
 
   const [renaming, setRenaming] = useState(false)
 
-  const { data: boards = [] } = useQuery({
-    queryKey: ['boards'],
-    queryFn: () => listBoardsFn(),
-  })
+  const { data: boards = [] } = useQuery(boardListQuery)
 
   const current = boards.find((board) => board.id === boardId)
 

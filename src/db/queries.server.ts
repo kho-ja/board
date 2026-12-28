@@ -117,12 +117,16 @@ export async function updateBlock(boardId: string, id: string, changes: Partial<
   return executor
     .update(blocks)
     .set(rest)
-    .where(and(eq(blocks.id, id), eq(blocks.boardId, boardId)))
+    .where(and(
+      eq(blocks.id, id),
+      eq(blocks.boardId, boardId),
+      changes.data ? eq(blocks.kind, changes.data.kind) : undefined,
+    ))
     .returning()
 }
 
-export async function deleteBlock(boardId: string, id: string) {
-  return db
+export async function deleteBlock(boardId: string, id: string, executor: Pick<typeof db, 'delete'> = db) {
+  return executor
     .delete(blocks)
     .where(and(eq(blocks.id, id), eq(blocks.boardId, boardId)))
     .returning()
@@ -146,9 +150,10 @@ export async function updatePlacement(
   boardId: string,
   blockId: string,
   changes: Partial<PlacementRow>,
+  executor: Pick<typeof db, 'update'> = db,
 ) {
   const { blockId: _ignored, boardId: _ignoredBoard, ...rest } = changes
-  return db
+  return executor
     .update(placements)
     .set(rest)
     .where(
@@ -169,8 +174,8 @@ export async function upsertPlacement(boardId: string, values: PlacementContent,
     .returning()
 }
 
-export async function deletePlacement(boardId: string, blockId: string) {
-  return db
+export async function deletePlacement(boardId: string, blockId: string, executor: Pick<typeof db, 'delete'> = db) {
+  return executor
     .delete(placements)
     .where(
       and(eq(placements.blockId, blockId), eq(placements.boardId, boardId)),
@@ -184,8 +189,8 @@ export async function listMemberships(boardId: string) {
   return db.select().from(memberships).where(eq(memberships.boardId, boardId))
 }
 
-export async function insertMembership(boardId: string, values: MembershipContent) {
-  return db
+export async function insertMembership(boardId: string, values: MembershipContent, executor: Pick<typeof db, 'insert'> = db) {
+  return executor
     .insert(memberships)
     .values({ ...values, boardId })
     .onConflictDoNothing()
@@ -196,17 +201,18 @@ export async function updateMembership(
   boardId: string,
   id: string,
   changes: Partial<MembershipRow>,
+  executor: Pick<typeof db, 'update'> = db,
 ) {
   const { id: _ignored, boardId: _ignoredBoard, ...rest } = changes
-  return db
+  return executor
     .update(memberships)
     .set(rest)
     .where(and(eq(memberships.id, id), eq(memberships.boardId, boardId)))
     .returning()
 }
 
-export async function deleteMembership(boardId: string, id: string) {
-  return db
+export async function deleteMembership(boardId: string, id: string, executor: Pick<typeof db, 'delete'> = db) {
+  return executor
     .delete(memberships)
     .where(and(eq(memberships.id, id), eq(memberships.boardId, boardId)))
     .returning()
@@ -222,25 +228,25 @@ export async function listTypes(boardId: string, executor: Pick<typeof db, 'sele
     .orderBy(asc(types.name), asc(types.id))
 }
 
-export async function insertType(boardId: string, values: TypeContent) {
-  return db
+export async function insertType(boardId: string, values: TypeContent, executor: Pick<typeof db, 'insert'> = db) {
+  return executor
     .insert(types)
     .values({ ...values, boardId })
     .onConflictDoNothing()
     .returning()
 }
 
-export async function updateType(boardId: string, id: string, changes: Partial<TypeRow>) {
+export async function updateType(boardId: string, id: string, changes: Partial<TypeRow>, executor: Pick<typeof db, 'update'> = db) {
   const { id: _ignored, boardId: _ignoredBoard, ...rest } = changes
-  return db
+  return executor
     .update(types)
     .set(rest)
     .where(and(eq(types.id, id), eq(types.boardId, boardId)))
     .returning()
 }
 
-export async function deleteType(boardId: string, id: string) {
-  return db
+export async function deleteType(boardId: string, id: string, executor: Pick<typeof db, 'delete'> = db) {
+  return executor
     .delete(types)
     .where(and(eq(types.id, id), eq(types.boardId, boardId)))
     .returning()
@@ -256,25 +262,25 @@ export async function listViews(boardId: string) {
     .orderBy(asc(views.name))
 }
 
-export async function insertView(boardId: string, values: ViewContent) {
-  return db
+export async function insertView(boardId: string, values: ViewContent, executor: Pick<typeof db, 'insert'> = db) {
+  return executor
     .insert(views)
     .values({ ...values, boardId })
     .onConflictDoNothing()
     .returning()
 }
 
-export async function updateView(boardId: string, id: string, changes: Partial<ViewRow>) {
+export async function updateView(boardId: string, id: string, changes: Partial<ViewRow>, executor: Pick<typeof db, 'update'> = db) {
   const { id: _ignored, boardId: _ignoredBoard, ...rest } = changes
-  return db
+  return executor
     .update(views)
     .set(rest)
     .where(and(eq(views.id, id), eq(views.boardId, boardId)))
     .returning()
 }
 
-export async function deleteView(boardId: string, id: string) {
-  return db
+export async function deleteView(boardId: string, id: string, executor: Pick<typeof db, 'delete'> = db) {
+  return executor
     .delete(views)
     .where(and(eq(views.id, id), eq(views.boardId, boardId)))
     .returning()
@@ -297,17 +303,17 @@ export async function insertLink(boardId: string, values: LinkContent, executor:
     .returning()
 }
 
-export async function updateLink(boardId: string, id: string, changes: Partial<LinkRow>) {
+export async function updateLink(boardId: string, id: string, changes: Partial<LinkRow>, executor: Pick<typeof db, 'update'> = db) {
   const { id: _ignored, boardId: _ignoredBoard, ...rest } = changes
-  return db
+  return executor
     .update(links)
     .set(rest)
     .where(and(eq(links.id, id), eq(links.boardId, boardId)))
     .returning()
 }
 
-export async function deleteLink(boardId: string, id: string) {
-  return db
+export async function deleteLink(boardId: string, id: string, executor: Pick<typeof db, 'delete'> = db) {
+  return executor
     .delete(links)
     .where(and(eq(links.id, id), eq(links.boardId, boardId)))
     .returning()

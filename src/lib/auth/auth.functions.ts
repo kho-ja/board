@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 
 import { createSession, destroySession, getSessionUser } from './session.server'
@@ -24,7 +25,7 @@ export interface AuthResult {
 }
 
 export const registerFn = createServerFn({ method: 'POST' })
-  .validator((input: { email: string; password: string; name?: string }) => input)
+  .validator(z.object({ email: z.string(), password: z.string(), name: z.string().optional() }))
   .handler(async ({ data }): Promise<AuthResult> => {
     const email = data.email?.trim() ?? ''
     if (!email || !email.includes('@')) {
@@ -59,7 +60,7 @@ export const registerFn = createServerFn({ method: 'POST' })
   })
 
 export const loginFn = createServerFn({ method: 'POST' })
-  .validator((input: { email: string; password: string }) => input)
+  .validator(z.object({ email: z.string(), password: z.string() }))
   .handler(async ({ data }): Promise<AuthResult> => {
     const email = data.email?.trim() ?? ''
     const user = await findUserByEmail(email)

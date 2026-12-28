@@ -2,19 +2,17 @@ import { createCollection } from '@tanstack/react-db'
 import { queryCollectionOptions } from '@tanstack/query-db-collection'
 import type { QueryClient } from '@tanstack/react-query'
 
-import {
-  deleteBlockFn,
-  insertBlockFn,
-  listBlocksFn,
-  updateBlockFn,
-} from '#/db/queries.functions'
+import type { z } from 'zod'
+import { batchHandlers, type Writes } from './batch-writer'
+import { listBlocksFn, mutateBlocksFn } from '#/db/queries.functions'
 import { BlockSchema } from '#/types/schemas'
 
 export function createBlocksCollection(
   queryClient: QueryClient,
   boardId: string,
 ) {
-  return createCollection(
+  type Row = z.output<typeof BlockSchema>
+  const collection = createCollection(
     queryCollectionOptions({
       id: `blocks:${boardId}`,
       queryKey: ['blocks', boardId],
@@ -22,29 +20,12 @@ export function createBlocksCollection(
       schema: BlockSchema,
       getKey: (block) => block.id,
       queryFn: async () => listBlocksFn({ data: { boardId } }),
-      onInsert: async ({ transaction }) => {
-        for (const mutation of transaction.mutations) {
-          await insertBlockFn({
-            data: { boardId, block: mutation.modified },
-          })
-        }
-      },
-      onUpdate: async ({ transaction }) => {
-        for (const mutation of transaction.mutations) {
-          await updateBlockFn({
-            data: {
-              boardId,
-              id: mutation.key,
-              changes: mutation.changes,
-            },
-          })
-        }
-      },
-      onDelete: async ({ transaction }) => {
-        for (const mutation of transaction.mutations) {
-          await deleteBlockFn({ data: { boardId, id: mutation.key } })
-        }
-      },
+      ...batchHandlers<Row>(
+        mutations => mutateBlocksFn({ data: { boardId, mutations } }),
+        row => row.id,
+        (): Writes<Row> => collection.utils,
+      ),
     }),
   )
+  return collection
 }
