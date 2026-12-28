@@ -1,24 +1,19 @@
 # Database migrations
 
-The schema lives in `src/db/schema.ts`; `src/db/schema.ts` is the source of
-truth and `npm run db:push` applies it to the local database.
+Run `npm run db:migrate` for fresh installs and upgrades. The command uses
+`DATABASE_URL` from the environment, .env.local or .env. Back up an existing
+database first and pause writes during the upgrade. Never run the historical
+0001 and 0002 standalone SQL files after the journaled baseline.
 
-## `0001_auth_and_multi_board.sql`
+The baseline creates missing tables and adopts the existing multi-board schema.
+For pre-auth databases it moves unassigned content to one unclaimed board.
+Register the intended owner first, before opening public access. If users
+already exist, explicitly assign orphaned content to its intended board before
+retrying. If legacy API keys lack an owner, migration stops without deleting
+them. Back them up securely and remove them from the legacy table only after
+confirming they can be re-entered through the appropriate accounts.
 
-A **one-off data migration** for installs that already have content, which
-`db:push` cannot express: adding a `NOT NULL` column to a populated table
-needs a backfill between the `ADD COLUMN` and the `SET NOT NULL`.
-
-It introduces `users`, `sessions`, `boards` and `board_members`, gives every
-board-scoped table a `board_id`, and parks any pre-existing content on one
-*unclaimed* board — the first account to register claims it, so a local install
-does not lose its board when auth lands.
-
-Run it once against an existing database:
-
-```sh
-psql "$DATABASE_URL" -f drizzle/0001_auth_and_multi_board.sql
-```
-
-The script is idempotent, and a fresh install does not need it: `db:push`
-creates the current schema from `src/db/schema.ts` directly.
+For schema changes edit src/db/schema.ts, run `npm run db:generate -- --name change_name`,
+review the SQL and add any required backfill before deployment. Commit the SQL,
+snapshot and meta/_journal.json together. Apply with `npm run db:migrate`.
+Do not edit applied migrations or use db:push on journaled databases.

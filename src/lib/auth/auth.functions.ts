@@ -1,3 +1,4 @@
+import { allowAuthAttempt } from './rate-limit.server'
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 
@@ -25,8 +26,11 @@ export interface AuthResult {
 }
 
 export const registerFn = createServerFn({ method: 'POST' })
-  .validator(z.object({ email: z.string(), password: z.string(), name: z.string().optional() }))
+  .validator(z.object({ email: z.string().max(320), password: z.string(), name: z.string().optional() }))
   .handler(async ({ data }): Promise<AuthResult> => {
+    if (!allowAuthAttempt('register', data.email)) {
+      return { ok: false, error: 'Too many attempts. Try again in 15 minutes.' }
+    }
     const email = data.email?.trim() ?? ''
     if (!email || !email.includes('@')) {
       return { ok: false, error: 'Enter a valid email address.' }
@@ -35,16 +39,14 @@ export const registerFn = createServerFn({ method: 'POST' })
     const weak = validatePasswordStrength(data.password ?? '')
     if (weak) return { ok: false, error: weak }
 
-    if (await findUserByEmail(email)) {
-      return { ok: false, error: 'That email address is already registered.' }
-    }
-
     const passwordHash = await hashPassword(data.password)
     const user = await createUser({
       email,
       passwordHash,
       name: data.name ?? null,
     })
+
+    if (!user) return { ok: false, error: 'Unable to create an account. Try signing in.' }
 
     // The first account to register takes over the board that the
     // multi-tenancy migration left unclaimed, so a local install keeps the
@@ -60,8 +62,11 @@ export const registerFn = createServerFn({ method: 'POST' })
   })
 
 export const loginFn = createServerFn({ method: 'POST' })
-  .validator(z.object({ email: z.string(), password: z.string() }))
+  .validator(z.object({ email: z.string().max(320), password: z.string() }))
   .handler(async ({ data }): Promise<AuthResult> => {
+    if (!allowAuthAttempt('login', data.email)) {
+      return { ok: false, error: 'Too many attempts. Try again in 15 minutes.' }
+    }
     const email = data.email?.trim() ?? ''
     const user = await findUserByEmail(email)
 

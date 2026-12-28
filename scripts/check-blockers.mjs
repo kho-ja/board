@@ -116,5 +116,5 @@ console.log('Suggested next steps:')
 console.log('  1. `npm run dev`  → open http://localhost:3000/')
 console.log('  2. `npx tsc --noEmit` && `npm run lint` && `npm run build`')
 console.log(
-  '  3. Confirm Postgres up (DATABASE_URL in .env.local) and `npm run db:push` reflects schema',
+  '  3. Confirm Postgres up (DATABASE_URL in .env.local) and `npm run db:migrate` reflects schema',
 )

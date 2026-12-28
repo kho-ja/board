@@ -12,16 +12,12 @@ import { requireBoardAccess, requireBoardOwner, requireUser } from '#/lib/auth/g
 import { findUserByEmail } from '#/lib/auth/users.server'
 
 import {
-  addBoardMember,
-  countBoardOwners,
+  changeBoardMember,
   createBoard,
   deleteBoard,
-  getBoardMember,
   listBoardMembers,
   listBoardsForUser,
-  removeBoardMember,
   renameBoard,
-  setBoardMemberRole,
 } from './queries.server'
 
 /**
@@ -82,7 +78,7 @@ export const shareBoardFn = createServerFn({ method: 'POST' })
     z.object({ boardId: z.string().min(1), email: z.string(), role: z.enum(BOARD_ROLES) }),
   )
   .handler(async ({ data }) => {
-    await requireBoardOwner(data.boardId)
+    const { user } = await requireBoardOwner(data.boardId)
 
     if (!isShareableBoardRole(data.role)) {
       throw new Error(UNKNOWN_ROLE_ERROR)
@@ -100,7 +96,7 @@ export const shareBoardFn = createServerFn({ method: 'POST' })
       )
     }
 
-    await addBoardMember(data.boardId, invitee.id, data.role)
+    await changeBoardMember(data.boardId, user.id, invitee.id, { action: 'share', role: data.role })
     return { ok: true }
   })
 
@@ -115,29 +111,14 @@ export const setMemberRoleFn = createServerFn({ method: 'POST' })
       throw new Error(UNKNOWN_ROLE_ERROR)
     }
 
-    if (data.role !== 'owner') {
-      const target = await getBoardMember(data.boardId, data.userId)
-      if (target?.role === 'owner' && (await countBoardOwners(data.boardId)) <= 1) {
-        throw new Error('A board must keep at least one owner.')
-      }
-    }
-
-    await setBoardMemberRole(data.boardId, data.userId, data.role)
+    await changeBoardMember(data.boardId, user.id, data.userId, { action: 'setRole', role: data.role })
     return { ok: true, userId: user.id }
   })
 
 export const removeMemberFn = createServerFn({ method: 'POST' })
   .validator(z.object({ boardId: z.string().min(1), userId: z.string().min(1) }))
   .handler(async ({ data }) => {
-    await requireBoardOwner(data.boardId)
-
-    const target = await getBoardMember(data.boardId, data.userId)
-    if (!target) return { ok: true }
-
-    if (target.role === 'owner' && (await countBoardOwners(data.boardId)) <= 1) {
-      throw new Error('A board must keep at least one owner.')
-    }
-
-    await removeBoardMember(data.boardId, data.userId)
+    const { user } = await requireBoardOwner(data.boardId)
+    await changeBoardMember(data.boardId, user.id, data.userId, { action: 'remove' })
     return { ok: true }
   })

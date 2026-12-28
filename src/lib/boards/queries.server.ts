@@ -80,16 +80,18 @@ export async function createBoard(
   const boardId = crypto.randomUUID()
   const now = new Date()
 
-  await db.insert(boards).values({
-    id: boardId,
-    name: name.trim() || 'Untitled board',
-    ownerId: userId,
-    createdAt: now,
-    updatedAt: now,
+  await db.transaction(async tx => {
+    await tx.insert(boards).values({
+      id: boardId,
+      name: name.trim() || 'Untitled board',
+      ownerId: userId,
+      createdAt: now,
+      updatedAt: now,
+    })
+    await tx
+      .insert(boardMembers)
+      .values({ boardId, userId, role: 'owner', createdAt: now })
   })
-  await db
-    .insert(boardMembers)
-    .values({ boardId, userId, role: 'owner', createdAt: now })
 
   return {
     id: boardId,
@@ -151,52 +153,40 @@ export async function getBoardMember(
   return rows[0] ?? null
 }
 
-/** Add (or re-add) a member. Existing membership keeps its role unless told otherwise. */
-export async function addBoardMember(
-  boardId: string,
-  userId: string,
-  role: BoardRole,
-): Promise<void> {
-  await db
-    .insert(boardMembers)
-    .values({ boardId, userId, role, createdAt: new Date() })
-    .onConflictDoUpdate({
-      target: [boardMembers.boardId, boardMembers.userId],
-      set: { role },
-    })
-}
+type MemberChange =
+  | { action: 'share' | 'setRole'; role: BoardRole }
+  | { action: 'remove' }
 
-export async function setBoardMemberRole(
+export async function changeBoardMember(
   boardId: string,
+  actorId: string,
   userId: string,
-  role: BoardRole,
+  change: MemberChange,
 ): Promise<void> {
-  await db
-    .update(boardMembers)
-    .set({ role })
-    .where(
-      and(eq(boardMembers.boardId, boardId), eq(boardMembers.userId, userId)),
-    )
-}
+  await db.transaction(async tx => {
+    // Serialize all membership changes, then recheck authority after waiting.
+    await tx.select({ id: boards.id }).from(boards).where(eq(boards.id, boardId)).for('update')
+    const owners = await tx.select({ id: boardMembers.userId }).from(boardMembers)
+      .where(and(eq(boardMembers.boardId, boardId), eq(boardMembers.role, 'owner')))
+    if (!owners.some(owner => owner.id === actorId)) throw new Error('Board owner required.')
+    if (owners.length === 1 && userId === actorId &&
+        (change.action === 'remove' || change.role !== 'owner')) {
+      throw new Error('A board must keep at least one owner.')
+    }
 
-export async function removeBoardMember(
-  boardId: string,
-  userId: string,
-): Promise<void> {
-  await db
-    .delete(boardMembers)
-    .where(
-      and(eq(boardMembers.boardId, boardId), eq(boardMembers.userId, userId)),
-    )
-}
-
-/** How many owners a board has — used to refuse removing the last one. */
-export async function countBoardOwners(boardId: string): Promise<number> {
-  const rows = await db
-    .select({ id: boardMembers.userId })
-    .from(boardMembers)
-    .where(and(eq(boardMembers.boardId, boardId), eq(boardMembers.role, 'owner')))
-  return rows.length
+    const target = and(eq(boardMembers.boardId, boardId), eq(boardMembers.userId, userId))
+    if (change.action === 'remove') {
+      await tx.delete(boardMembers).where(target)
+    } else if (change.action === 'setRole') {
+      await tx.update(boardMembers).set({ role: change.role }).where(target)
+    } else {
+      await tx.insert(boardMembers).values({ boardId, userId, role: change.role })
+        .onConflictDoUpdate({
+          target: [boardMembers.boardId, boardMembers.userId],
+          set: { role: change.role },
+        })
+    }
+  })
 }
 
 /**

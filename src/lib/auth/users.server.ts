@@ -35,7 +35,7 @@ export async function createUser(values: {
   email: string
   passwordHash: string
   name?: string | null
-}): Promise<UserRecord> {
+}): Promise<UserRecord | null> {
   const rows = await db
     .insert(users)
     .values({
@@ -44,8 +44,9 @@ export async function createUser(values: {
       passwordHash: values.passwordHash,
       name: values.name?.trim() || null,
     })
+    .onConflictDoNothing({ target: users.email })
     .returning()
-  return rows[0]
+  return rows[0] ?? null
 }
 
 /** True when the address is already taken (case-insensitive). */
