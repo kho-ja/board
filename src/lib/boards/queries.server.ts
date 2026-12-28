@@ -1,3 +1,4 @@
+import { requireMembership } from '#/lib/auth/guards.server'
 import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 
 import { db } from '#/db/client'
@@ -166,9 +167,9 @@ export async function changeBoardMember(
   await db.transaction(async tx => {
     // Serialize all membership changes, then recheck authority after waiting.
     await tx.select({ id: boards.id }).from(boards).where(eq(boards.id, boardId)).for('update')
+    await requireMembership(boardId, actorId, 'owner', tx)
     const owners = await tx.select({ id: boardMembers.userId }).from(boardMembers)
       .where(and(eq(boardMembers.boardId, boardId), eq(boardMembers.role, 'owner')))
-    if (!owners.some(owner => owner.id === actorId)) throw new Error('Board owner required.')
     if (owners.length === 1 && userId === actorId &&
         (change.action === 'remove' || change.role !== 'owner')) {
       throw new Error('A board must keep at least one owner.')

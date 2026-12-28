@@ -1,6 +1,11 @@
 import { getRequestIP } from '@tanstack/react-start/server'
 
-const windowMs = 15 * 60_000
+const minutes = 15
+const windowMs = minutes * 60_000
+export const throttled = {
+  ok: false,
+  error: `Too many attempts. Try again in ${minutes} minutes.`,
+}
 const capacity = 10_000
 
 // Per-process sliding windows. Ignore untrusted forwarding headers.

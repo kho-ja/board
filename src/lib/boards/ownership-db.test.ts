@@ -13,6 +13,8 @@ it.runIf(process.env.BOARD_DB_TEST === '1')('serializes competing owner changes 
       await expect(changeBoardMember(board.id, ids[0], ids[0], { action: 'share', role: 'viewer' }))
         .rejects.toThrow('at least one owner')
       await changeBoardMember(board.id, ids[0], ids[1], { action: 'share', role: 'editor' })
+      await expect(changeBoardMember(board.id, ids[1], ids[1], { action: 'setRole', role: 'owner' }))
+        .rejects.toThrow('permission')
       await changeBoardMember(board.id, ids[0], ids[1], { action: 'setRole', role: 'owner' })
       const outcomes = await Promise.allSettled([
         changeBoardMember(board.id, ids[0], ids[0], { action: 'remove' }),

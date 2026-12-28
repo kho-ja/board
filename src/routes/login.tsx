@@ -32,11 +32,13 @@ function LoginPage() {
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [registrationSubmitted, setRegistrationSubmitted] = useState(false)
   const [pending, setPending] = useState(false)
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     setError(null)
+    setRegistrationSubmitted(false)
     setPending(true)
     try {
       const result =
@@ -46,6 +48,12 @@ function LoginPage() {
 
       if (!result.ok) {
         setError(result.error ?? 'Something went wrong. Please try again.')
+        return
+      }
+      if (mode === 'signup') {
+        setMode('signin')
+        setPassword('')
+        setRegistrationSubmitted(true)
         return
       }
       await navigate({ to: search.redirect ?? '/boards' })
@@ -83,6 +91,7 @@ function LoginPage() {
                 aria-pressed={mode === value}
                 onClick={() => {
                   setMode(value)
+                  setRegistrationSubmitted(false)
                   setError(null)
                 }}
                 className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
@@ -96,6 +105,9 @@ function LoginPage() {
             ))}
           </div>
 
+          {registrationSubmitted && (
+            <p role="status" className="mb-4 text-sm">Sign in with your email and password to continue.</p>
+          )}
           {mode === 'signup' && (
             <div className="mb-4 space-y-2">
               <Label htmlFor="name">Name</Label>
