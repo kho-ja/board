@@ -12,17 +12,18 @@ export function createTypesCollection(
   boardId: string,
 ) {
   type Row = z.output<typeof TypeSchema>
+  const getKey = (row: Row) => row.id
   const collection = createCollection(
     queryCollectionOptions({
       id: `types:${boardId}`,
       queryKey: ['types', boardId],
       queryClient,
       schema: TypeSchema,
-      getKey: (type) => type.id,
+      getKey,
       queryFn: async () => listTypesFn({ data: { boardId } }),
       ...batchHandlers<Row>(
         mutations => mutateTypesFn({ data: { boardId, mutations } }),
-        row => row.id,
+        getKey,
         (): Writes<Row> => collection.utils,
       ),
     }),

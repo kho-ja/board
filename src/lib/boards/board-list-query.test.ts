@@ -20,3 +20,18 @@ it('shares loader data with mounted observers and respects explicit invalidation
     client.clear()
   }
 })
+
+it('refreshes a fresh list missing the requested board only once', async () => {
+  const client = new QueryClient()
+  try {
+    vi.mocked(listBoardsFn).mockClear()
+    client.setQueryData(boardListQuery.queryKey, [])
+    await loadBoardList(client, 'new-share')
+    expect(listBoardsFn).toHaveBeenCalledTimes(1)
+    client.clear()
+    await loadBoardList(client, 'missing')
+    expect(listBoardsFn).toHaveBeenCalledTimes(2)
+  } finally {
+    client.clear()
+  }
+})

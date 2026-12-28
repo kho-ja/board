@@ -13,6 +13,12 @@ it('validates all changes before dispatch and rejects immutable keys', () => {
   const patch = (changes: unknown) => PlacementBatch.safeParse({
     boardId, mutations: [{ op: 'update', id: 'a', changes }],
   }).success
+  expect(PlacementBatch.safeParse({ boardId, mutations: [{
+    op: 'insert', row: { blockId: '', positionX: 0, positionY: 0 },
+  }] }).success).toBe(false)
+  expect(BlockBatch.safeParse({ boardId, mutations: [{
+    op: 'insert', row: { id: '', kind: 'text', data: { kind: 'text', markdown: 'x' } },
+  }] }).success).toBe(false)
   expect(patch({ positionX: 0 })).toBe(true)
   expect(patch({ positionX: 'bad' })).toBe(false)
   expect(patch({ positionY: Infinity })).toBe(false)

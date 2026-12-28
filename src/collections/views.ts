@@ -12,17 +12,18 @@ export function createViewsCollection(
   boardId: string,
 ) {
   type Row = z.output<typeof ViewSchema>
+  const getKey = (row: Row) => row.id
   const collection = createCollection(
     queryCollectionOptions({
       id: `views:${boardId}`,
       queryKey: ['views', boardId],
       queryClient,
       schema: ViewSchema,
-      getKey: (view) => view.id,
+      getKey,
       queryFn: async () => listViewsFn({ data: { boardId } }),
       ...batchHandlers<Row>(
         mutations => mutateViewsFn({ data: { boardId, mutations } }),
-        row => row.id,
+        getKey,
         (): Writes<Row> => collection.utils,
       ),
     }),

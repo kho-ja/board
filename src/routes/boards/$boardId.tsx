@@ -85,7 +85,7 @@ export const Route = createFileRoute('/boards/$boardId')({
     const user = await currentUserFn()
     if (!user) throw redirect({ to: '/login', search: { redirect: undefined } })
 
-    const boards = await loadBoardList(context.queryClient)
+    const boards = await loadBoardList(context.queryClient, params.boardId)
     const board = boards.find((candidate) => candidate.id === params.boardId)
     if (!board) throw redirect({ to: '/boards', search: { error: BOARD_NOT_FOUND } })
 

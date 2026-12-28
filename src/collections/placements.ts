@@ -12,17 +12,18 @@ export function createPlacementsCollection(
   boardId: string,
 ) {
   type Row = z.output<typeof PlacementSchema>
+  const getKey = (row: Row) => row.blockId
   const collection = createCollection(
     queryCollectionOptions({
       id: `placements:${boardId}`,
       queryKey: ['placements', boardId],
       queryClient,
       schema: PlacementSchema,
-      getKey: (placement) => placement.blockId,
+      getKey,
       queryFn: async () => listPlacementsFn({ data: { boardId } }),
       ...batchHandlers<Row>(
         mutations => mutatePlacementsFn({ data: { boardId, mutations } }),
-        row => row.blockId,
+        getKey,
         (): Writes<Row> => collection.utils,
       ),
     }),

@@ -1,19 +1,19 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
 import { listBoardsFn } from './boards.functions'
 
-const freshness = 15_000
-
 export const boardListQuery = queryOptions({
   queryKey: ['boards'],
   queryFn: () => listBoardsFn(),
-  staleTime: freshness,
+  staleTime: 15_000,
 })
 
-export function loadBoardList(client: QueryClient) {
-  // ensureQueryData alone also returns stale or explicitly invalidated data.
-  const state = client.getQueryState(boardListQuery.queryKey)
-  if (state && (state.isInvalidated || Date.now() - state.dataUpdatedAt >= freshness)) {
-    return client.fetchQuery(boardListQuery)
+export function loadBoardList(client: QueryClient, requestedId?: string) {
+  const cached = client.getQueryData(boardListQuery.queryKey)
+  if (!cached) return client.ensureQueryData(boardListQuery)
+
+  // A newly shared board can be missing even while the list is fresh.
+  if (requestedId && !cached.some(board => board.id === requestedId)) {
+    return client.fetchQuery({ ...boardListQuery, staleTime: 0 })
   }
-  return client.ensureQueryData(boardListQuery)
+  return client.fetchQuery(boardListQuery)
 }

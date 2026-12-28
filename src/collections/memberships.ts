@@ -12,17 +12,18 @@ export function createMembershipsCollection(
   boardId: string,
 ) {
   type Row = z.output<typeof MembershipSchema>
+  const getKey = (row: Row) => row.id
   const collection = createCollection(
     queryCollectionOptions({
       id: `memberships:${boardId}`,
       queryKey: ['memberships', boardId],
       queryClient,
       schema: MembershipSchema,
-      getKey: (membership) => membership.id,
+      getKey,
       queryFn: async () => listMembershipsFn({ data: { boardId } }),
       ...batchHandlers<Row>(
         mutations => mutateMembershipsFn({ data: { boardId, mutations } }),
-        row => row.id,
+        getKey,
         (): Writes<Row> => collection.utils,
       ),
     }),
