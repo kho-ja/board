@@ -31,7 +31,7 @@ export const TextBlockDataSchema = z.object({
 
 export const ObjectBlockDataSchema = z.object({
   kind: z.string(),
-  schemaId: z.string(),
+  schemaId: z.string().min(1),
   values: z.record(z.string(), FieldValueSchema),
 })
 
@@ -44,7 +44,7 @@ export const BlockDataSchema = z.union([
 
 export const BlockSchema = z
   .object({
-    id: z.string(),
+    id: z.string().min(1),
     kind: z.string(),
     data: BlockDataSchema,
     schemaVersion: z.string().default('1'),
@@ -62,15 +62,15 @@ export const BlockSchema = z
   })
 
 export const PlacementSchema = z.object({
-  blockId: z.string(),
+  blockId: z.string().min(1),
   positionX: z.number(),
   positionY: z.number(),
 })
 
 export const MembershipSchema = z.object({
-  id: z.string(),
-  groupId: z.string(),
-  memberId: z.string(),
+  id: z.string().min(1),
+  groupId: z.string().min(1),
+  memberId: z.string().min(1),
   createdAt: z.coerce.date().optional(),
 })
 
@@ -82,22 +82,22 @@ export const ConnectionTypeSchema = z.enum([
 ])
 
 export const LinkSchema = z.object({
-  id: z.string(),
-  blockAId: z.string(),
-  blockBId: z.string(),
+  id: z.string().min(1),
+  blockAId: z.string().min(1),
+  blockBId: z.string().min(1),
   type: ConnectionTypeSchema.optional(),
   label: z.string().nullable().optional(),
   createdAt: z.coerce.date().optional(),
 })
 
 export const FieldDefSchema = z.object({
-  id: z.string(),
+  id: z.string().min(1),
   name: z.string(),
   fieldType: z.enum(['text', 'number', 'boolean', 'date', 'relation']),
 })
 
 export const TypeSchema = z.object({
-  id: z.string(),
+  id: z.string().min(1),
   name: z.string(),
   fields: z.array(FieldDefSchema),
   defaultView: z.string().nullable().optional(),
@@ -118,7 +118,7 @@ export const ViewOptionsSchema = z.object({
 })
 
 export const ViewSchema = z.object({
-  id: z.string(),
+  id: z.string().min(1),
   name: z.string(),
   targetKind: z.string(),
   options: ViewOptionsSchema,

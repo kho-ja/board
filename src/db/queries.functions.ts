@@ -1,21 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
-
-import type {
-  ApiKeyContent,
-  BlockContent,
-  BlockRow,
-  LinkContent,
-  LinkRow,
-  MembershipContent,
-  MembershipRow,
-  PlacementContent,
-  PlacementRow,
-  TypeContent,
-  TypeRow,
-  ViewContent,
-  ViewRow,
-} from './queries.server'
-
+import { z } from 'zod'
+import { applyBatch } from './batch.server'
+import { BoardInput, BlockBatch, PlacementBatch, MembershipBatch, TypeBatch, ViewBatch, LinkBatch } from './batch'
 import { encryptApiKey } from '#/lib/ai/encryption'
 import { requireBoardRead, requireBoardWrite, requireUser } from '#/lib/auth/guards.server'
 
@@ -55,208 +41,88 @@ import {
  * actually decide whether a request may proceed.
  */
 
-// ---------- Blocks ----------
-
 export const listBlocksFn = createServerFn({ method: 'GET' })
-  .validator((input: { boardId: string }) => input)
+  .validator(BoardInput)
   .handler(async ({ data }) => {
     await requireBoardRead(data.boardId)
-    return await listBlocks(data.boardId)
+    return listBlocks(data.boardId)
   })
 
-export const insertBlockFn = createServerFn({ method: 'POST' })
-  .validator((input: { boardId: string; block: BlockContent }) => input)
+export const mutateBlocksFn = createServerFn({ method: 'POST' })
+  .validator(BlockBatch)
   .handler(async ({ data }) => {
     await requireBoardWrite(data.boardId)
-    return await insertBlock(data.boardId, data.block)
+    return applyBatch(data.boardId, data.mutations, insertBlock, updateBlock, deleteBlock)
   })
-
-export const updateBlockFn = createServerFn({ method: 'POST' })
-  .validator(
-    (input: { boardId: string; id: string; changes: Partial<BlockRow> }) =>
-      input,
-  )
-  .handler(async ({ data }) => {
-    await requireBoardWrite(data.boardId)
-    return await updateBlock(data.boardId, data.id, data.changes)
-  })
-
-export const deleteBlockFn = createServerFn({ method: 'POST' })
-  .validator((input: { boardId: string; id: string }) => input)
-  .handler(async ({ data }) => {
-    await requireBoardWrite(data.boardId)
-    return await deleteBlock(data.boardId, data.id)
-  })
-
-// ---------- Placements ----------
 
 export const listPlacementsFn = createServerFn({ method: 'GET' })
-  .validator((input: { boardId: string }) => input)
+  .validator(BoardInput)
   .handler(async ({ data }) => {
     await requireBoardRead(data.boardId)
-    return await listPlacements(data.boardId)
+    return listPlacements(data.boardId)
   })
 
-export const insertPlacementFn = createServerFn({ method: 'POST' })
-  .validator((input: { boardId: string; placement: PlacementContent }) => input)
+export const mutatePlacementsFn = createServerFn({ method: 'POST' })
+  .validator(PlacementBatch)
   .handler(async ({ data }) => {
     await requireBoardWrite(data.boardId)
-    return await insertPlacement(data.boardId, data.placement)
+    return applyBatch(data.boardId, data.mutations, insertPlacement, updatePlacement, deletePlacement)
   })
-
-export const updatePlacementFn = createServerFn({ method: 'POST' })
-  .validator(
-    (input: {
-      boardId: string
-      id: string
-      changes: Partial<PlacementRow>
-    }) => input,
-  )
-  .handler(async ({ data }) => {
-    await requireBoardWrite(data.boardId)
-    return await updatePlacement(data.boardId, data.id, data.changes)
-  })
-
-export const deletePlacementFn = createServerFn({ method: 'POST' })
-  .validator((input: { boardId: string; id: string }) => input)
-  .handler(async ({ data }) => {
-    await requireBoardWrite(data.boardId)
-    return await deletePlacement(data.boardId, data.id)
-  })
-
-// ---------- Memberships ----------
 
 export const listMembershipsFn = createServerFn({ method: 'GET' })
-  .validator((input: { boardId: string }) => input)
+  .validator(BoardInput)
   .handler(async ({ data }) => {
     await requireBoardRead(data.boardId)
-    return await listMemberships(data.boardId)
+    return listMemberships(data.boardId)
   })
 
-export const insertMembershipFn = createServerFn({ method: 'POST' })
-  .validator((input: { boardId: string; membership: MembershipContent }) => input)
+export const mutateMembershipsFn = createServerFn({ method: 'POST' })
+  .validator(MembershipBatch)
   .handler(async ({ data }) => {
     await requireBoardWrite(data.boardId)
-    return await insertMembership(data.boardId, data.membership)
+    return applyBatch(data.boardId, data.mutations, insertMembership, updateMembership, deleteMembership)
   })
-
-export const updateMembershipFn = createServerFn({ method: 'POST' })
-  .validator(
-    (input: {
-      boardId: string
-      id: string
-      changes: Partial<MembershipRow>
-    }) => input,
-  )
-  .handler(async ({ data }) => {
-    await requireBoardWrite(data.boardId)
-    return await updateMembership(data.boardId, data.id, data.changes)
-  })
-
-export const deleteMembershipFn = createServerFn({ method: 'POST' })
-  .validator((input: { boardId: string; id: string }) => input)
-  .handler(async ({ data }) => {
-    await requireBoardWrite(data.boardId)
-    return await deleteMembership(data.boardId, data.id)
-  })
-
-// ---------- Types ----------
 
 export const listTypesFn = createServerFn({ method: 'GET' })
-  .validator((input: { boardId: string }) => input)
+  .validator(BoardInput)
   .handler(async ({ data }) => {
     await requireBoardRead(data.boardId)
-    return await listTypes(data.boardId)
+    return listTypes(data.boardId)
   })
 
-export const insertTypeFn = createServerFn({ method: 'POST' })
-  .validator((input: { boardId: string; type: TypeContent }) => input)
+export const mutateTypesFn = createServerFn({ method: 'POST' })
+  .validator(TypeBatch)
   .handler(async ({ data }) => {
     await requireBoardWrite(data.boardId)
-    return await insertType(data.boardId, data.type)
+    return applyBatch(data.boardId, data.mutations, insertType, updateType, deleteType)
   })
-
-export const updateTypeFn = createServerFn({ method: 'POST' })
-  .validator(
-    (input: { boardId: string; id: string; changes: Partial<TypeRow> }) =>
-      input,
-  )
-  .handler(async ({ data }) => {
-    await requireBoardWrite(data.boardId)
-    return await updateType(data.boardId, data.id, data.changes)
-  })
-
-export const deleteTypeFn = createServerFn({ method: 'POST' })
-  .validator((input: { boardId: string; id: string }) => input)
-  .handler(async ({ data }) => {
-    await requireBoardWrite(data.boardId)
-    return await deleteType(data.boardId, data.id)
-  })
-
-// ---------- Views ----------
 
 export const listViewsFn = createServerFn({ method: 'GET' })
-  .validator((input: { boardId: string }) => input)
+  .validator(BoardInput)
   .handler(async ({ data }) => {
     await requireBoardRead(data.boardId)
-    return await listViews(data.boardId)
+    return listViews(data.boardId)
   })
 
-export const insertViewFn = createServerFn({ method: 'POST' })
-  .validator((input: { boardId: string; view: ViewContent }) => input)
+export const mutateViewsFn = createServerFn({ method: 'POST' })
+  .validator(ViewBatch)
   .handler(async ({ data }) => {
     await requireBoardWrite(data.boardId)
-    return await insertView(data.boardId, data.view)
+    return applyBatch(data.boardId, data.mutations, insertView, updateView, deleteView)
   })
-
-export const updateViewFn = createServerFn({ method: 'POST' })
-  .validator(
-    (input: { boardId: string; id: string; changes: Partial<ViewRow> }) =>
-      input,
-  )
-  .handler(async ({ data }) => {
-    await requireBoardWrite(data.boardId)
-    return await updateView(data.boardId, data.id, data.changes)
-  })
-
-export const deleteViewFn = createServerFn({ method: 'POST' })
-  .validator((input: { boardId: string; id: string }) => input)
-  .handler(async ({ data }) => {
-    await requireBoardWrite(data.boardId)
-    return await deleteView(data.boardId, data.id)
-  })
-
-// ---------- Links ----------
 
 export const listLinksFn = createServerFn({ method: 'GET' })
-  .validator((input: { boardId: string }) => input)
+  .validator(BoardInput)
   .handler(async ({ data }) => {
     await requireBoardRead(data.boardId)
-    return await listLinks(data.boardId)
+    return listLinks(data.boardId)
   })
 
-export const insertLinkFn = createServerFn({ method: 'POST' })
-  .validator((input: { boardId: string; link: LinkContent }) => input)
+export const mutateLinksFn = createServerFn({ method: 'POST' })
+  .validator(LinkBatch)
   .handler(async ({ data }) => {
     await requireBoardWrite(data.boardId)
-    return await insertLink(data.boardId, data.link)
-  })
-
-export const updateLinkFn = createServerFn({ method: 'POST' })
-  .validator(
-    (input: { boardId: string; id: string; changes: Partial<LinkRow> }) =>
-      input,
-  )
-  .handler(async ({ data }) => {
-    await requireBoardWrite(data.boardId)
-    return await updateLink(data.boardId, data.id, data.changes)
-  })
-
-export const deleteLinkFn = createServerFn({ method: 'POST' })
-  .validator((input: { boardId: string; id: string }) => input)
-  .handler(async ({ data }) => {
-    await requireBoardWrite(data.boardId)
-    return await deleteLink(data.boardId, data.id)
+    return applyBatch(data.boardId, data.mutations, insertLink, updateLink, deleteLink)
   })
 
 // ---------- API Keys ----------
@@ -270,7 +136,11 @@ export const deleteLinkFn = createServerFn({ method: 'POST' })
 // user's board.
 
 export const upsertApiKeyFn = createServerFn({ method: 'POST' })
-  .validator((input: ApiKeyContent) => input)
+  .validator(z.object({
+    provider: z.string().min(1),
+    encryptedKey: z.string().min(1),
+    baseUrl: z.string().nullish(),
+  }))
   .handler(async ({ data }) => {
     const user = await requireUser()
     const ciphertext = await encryptApiKey(data.encryptedKey)
@@ -283,7 +153,7 @@ export const upsertApiKeyFn = createServerFn({ method: 'POST' })
   })
 
 export const deleteApiKeyFn = createServerFn({ method: 'POST' })
-  .validator((input: { provider: string }) => input)
+  .validator(z.object({ provider: z.string().min(1) }))
   .handler(async ({ data }) => {
     const user = await requireUser()
     return await deleteApiKey(user.id, data.provider)

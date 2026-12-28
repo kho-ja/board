@@ -1,3 +1,4 @@
+import { loadBoardList } from '#/lib/boards/board-list-query'
 import { useBoardActions, BLOCK_WIDTH, BLOCK_HEIGHT, sizeForBlock, updateBlockData, updatePlacement } from '#/hooks/useBoardActions'
 import { useLiveQuery } from '@tanstack/react-db'
 const AskPanel = lazy(async () => ({ default: (await loadAsk()).AskPanel }))
@@ -74,7 +75,6 @@ import {
 } from '#/lib/boards/roles'
 import { currentUserFn } from '#/lib/auth/auth.functions'
 import { BOARD_NOT_FOUND } from '#/lib/boards/board-errors'
-import { listBoardsFn } from '#/lib/boards/boards.functions'
 
 export const Route = createFileRoute('/boards/$boardId')({
   ssr: false,
@@ -85,7 +85,7 @@ export const Route = createFileRoute('/boards/$boardId')({
     const user = await currentUserFn()
     if (!user) throw redirect({ to: '/login', search: { redirect: undefined } })
 
-    const boards = await listBoardsFn()
+    const boards = await loadBoardList(context.queryClient, params.boardId)
     const board = boards.find((candidate) => candidate.id === params.boardId)
     if (!board) throw redirect({ to: '/boards', search: { error: BOARD_NOT_FOUND } })
 

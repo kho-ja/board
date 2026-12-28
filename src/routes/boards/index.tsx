@@ -1,3 +1,4 @@
+import { boardListQuery, loadBoardList } from '#/lib/boards/board-list-query'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
@@ -8,7 +9,6 @@ import {
   MAX_BOARD_NAME_LENGTH,
   createBoardFn,
   deleteBoardFn,
-  listBoardsFn,
   renameBoardFn,
 } from '#/lib/boards/boards.functions'
 import { currentUserFn } from '#/lib/auth/auth.functions'
@@ -29,11 +29,12 @@ export const Route = createFileRoute('/boards/')({
   validateSearch: (search: Record<string, unknown>) => ({
     error: typeof search.error === 'string' ? search.error : undefined,
   }),
-  loader: async () => {
+  loader: async ({ context }) => {
     const user = await currentUserFn()
     if (!user) {
       throw redirect({ to: '/login', search: { redirect: undefined } })
     }
+    await loadBoardList(context.queryClient)
     return { user }
   },
   component: BoardsPage,
@@ -62,10 +63,7 @@ function BoardsPage() {
     void navigate({ to: '/boards', search: { error: undefined }, replace: true })
   }, [search.error, navigate])
 
-  const boardsQuery = useQuery({
-    queryKey: ['boards'],
-    queryFn: () => listBoardsFn(),
-  })
+  const boardsQuery = useQuery(boardListQuery)
 
   const boards = boardsQuery.data ?? []
 

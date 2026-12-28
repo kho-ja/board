@@ -1,10 +1,11 @@
+import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 
 import {
   UNKNOWN_ROLE_ERROR,
   isBoardRole,
   isShareableBoardRole,
-  type BoardRole,
+  BOARD_ROLES,
 } from '#/lib/boards/roles'
 
 import { requireBoardAccess, requireBoardOwner, requireUser } from '#/lib/auth/guards.server'
@@ -45,14 +46,14 @@ export const listBoardsFn = createServerFn({ method: 'GET' }).handler(
 )
 
 export const createBoardFn = createServerFn({ method: 'POST' })
-  .validator((input: { name: string }) => input)
+  .validator(z.object({ name: z.string() }))
   .handler(async ({ data }) => {
     const user = await requireUser()
     return await createBoard(user.id, normalizeBoardName(data.name ?? ''))
   })
 
 export const renameBoardFn = createServerFn({ method: 'POST' })
-  .validator((input: { boardId: string; name: string }) => input)
+  .validator(z.object({ boardId: z.string().min(1), name: z.string() }))
   .handler(async ({ data }) => {
     await requireBoardOwner(data.boardId)
     await renameBoard(data.boardId, normalizeBoardName(data.name ?? ''))
@@ -60,7 +61,7 @@ export const renameBoardFn = createServerFn({ method: 'POST' })
   })
 
 export const deleteBoardFn = createServerFn({ method: 'POST' })
-  .validator((input: { boardId: string }) => input)
+  .validator(z.object({ boardId: z.string().min(1) }))
   .handler(async ({ data }) => {
     await requireBoardOwner(data.boardId)
     await deleteBoard(data.boardId)
@@ -68,7 +69,7 @@ export const deleteBoardFn = createServerFn({ method: 'POST' })
   })
 
 export const listBoardMembersFn = createServerFn({ method: 'GET' })
-  .validator((input: { boardId: string }) => input)
+  .validator(z.object({ boardId: z.string().min(1) }))
   .handler(async ({ data }) => {
     // Members and their emails are visible to people who can collaborate on or
     // administer the board; read-only viewers do not need the full roster.
@@ -78,7 +79,7 @@ export const listBoardMembersFn = createServerFn({ method: 'GET' })
 
 export const shareBoardFn = createServerFn({ method: 'POST' })
   .validator(
-    (input: { boardId: string; email: string; role: BoardRole }) => input,
+    z.object({ boardId: z.string().min(1), email: z.string(), role: z.enum(BOARD_ROLES) }),
   )
   .handler(async ({ data }) => {
     await requireBoardOwner(data.boardId)
@@ -105,7 +106,7 @@ export const shareBoardFn = createServerFn({ method: 'POST' })
 
 export const setMemberRoleFn = createServerFn({ method: 'POST' })
   .validator(
-    (input: { boardId: string; userId: string; role: BoardRole }) => input,
+    z.object({ boardId: z.string().min(1), userId: z.string().min(1), role: z.enum(BOARD_ROLES) }),
   )
   .handler(async ({ data }) => {
     const { user } = await requireBoardOwner(data.boardId)
@@ -126,7 +127,7 @@ export const setMemberRoleFn = createServerFn({ method: 'POST' })
   })
 
 export const removeMemberFn = createServerFn({ method: 'POST' })
-  .validator((input: { boardId: string; userId: string }) => input)
+  .validator(z.object({ boardId: z.string().min(1), userId: z.string().min(1) }))
   .handler(async ({ data }) => {
     await requireBoardOwner(data.boardId)
 
