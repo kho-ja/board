@@ -1,3 +1,4 @@
+import { preloadAsk } from './panelLoaders'
 import {
   CONNECTION_TYPE_COLORS,
   CONNECTION_TYPE_LABELS,
@@ -144,6 +145,8 @@ export function ToolRail({
             variant="ghost"
             size="icon"
             className={`tool-button ai-rail-button${aiOpen ? ' is-active' : ''}`}
+            onPointerEnter={preloadAsk}
+            onFocus={preloadAsk}
             onClick={onToggleAI}
             aria-label="Ask — the AI assistant (Ctrl+I)"
             aria-pressed={aiOpen}

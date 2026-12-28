@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import type { DragEvent as ReactDragEvent, PointerEvent as ReactPointerEvent } from 'react'
 
 import type { BlockData, FileBlockData, FileGroupBlockData, SchemaDef, Vec } from '#/types'
@@ -60,14 +60,14 @@ interface BlockShellProps {
   onConnectClick?: (blockId: string) => void
   onStartConnect?: (blockId: string, side: PortSide, screenPos: Vec) => void
   onDragMove?: (blockId: string, pos: Vec) => void
-  onDragEnd: (position: Vec) => void
+  onDragEnd: (id: string, position: Vec) => void
   onDragCancel?: () => void
   onCommitText?: (blockId: string, markdown: string) => void
   onSelect?: (blockId: string) => void
   onToggleSelect?: (blockId: string) => void
   selected?: boolean
   inMultiSelection?: boolean
-  livePosition?: Vec | null
+  register?: (id: string, element: HTMLDivElement | null) => void
   members?: ObservableBlock[]
   onGroupViewChange?: (blockId: string, view: 'card' | 'list') => void
   onBlockViewChange?: (blockId: string, view: string) => void
@@ -93,7 +93,7 @@ function groupAcceptsDrop(e: ReactDragEvent<HTMLElement>): boolean {
   return types.includes('Files') || types.includes(BLOCK_ID_MIME)
 }
 
-export function BlockShell({
+export const BlockShell = memo(function BlockShell({
   block,
   placement,
   schema,
@@ -110,7 +110,7 @@ export function BlockShell({
   onToggleSelect,
   selected = false,
   inMultiSelection = false,
-  livePosition = null,
+  register,
   members,
   onGroupViewChange,
   onBlockViewChange,
@@ -126,6 +126,10 @@ export function BlockShell({
   const { viewport } = useViewport()
 
   const elRef = useRef<HTMLDivElement>(null)
+  const attach = useCallback((node: HTMLDivElement | null) => {
+    elRef.current = node
+    register?.(block.id, node)
+  }, [register, block.id])
   const scaleRef = useRef(viewport.scale)
   const rafRef = useRef<number | null>(null)
   const lastPosRef = useRef<Vec | null>(null)
@@ -287,7 +291,7 @@ export function BlockShell({
         applyPosition({ x: placement.positionX, y: placement.positionY })
       } else {
         applyPosition(finalPos)
-        onDragEnd(finalPos)
+        onDragEnd(block.id, finalPos)
       }
       if (deferredCollapse && movedPx <= COLLAPSE_TOLERANCE_PX) {
         onSelect?.(block.id)
@@ -399,9 +403,9 @@ export function BlockShell({
     <ContextMenuTrigger
       render={
         <div
-          ref={elRef}
+          ref={attach}
           className={`block-shell${isText ? ' is-text' : ''}${isGroup ? ' is-group' : ''}${isObject ? ' is-object' : ''}${dragging ? ' is-dragging' : ''}${editing ? ' is-editing' : ''}${selected ? ' is-selected' : ''}${dragTarget || isGroupDropTarget ? ' is-drop-target' : ''}${isConnectSource ? ' is-connecting-source' : ''}`}
-          style={{ left: livePosition?.x ?? placement.positionX, top: livePosition?.y ?? placement.positionY }}
+          style={{ left: placement.positionX, top: placement.positionY }}
           data-block-id={block.id}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -503,4 +507,4 @@ export function BlockShell({
       )}
     </ContextMenu>
   )
-}
+})
