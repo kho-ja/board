@@ -101,7 +101,7 @@ export async function listBlocks(boardId: string, executor: Pick<typeof db, 'sel
     .select()
     .from(blocks)
     .where(eq(blocks.boardId, boardId))
-    .orderBy(desc(blocks.createdAt))
+    .orderBy(desc(blocks.createdAt), asc(blocks.id))
 }
 
 export async function insertBlock(boardId: string, values: BlockContent, executor: Pick<typeof db, 'insert'> = db) {
@@ -219,7 +219,7 @@ export async function listTypes(boardId: string, executor: Pick<typeof db, 'sele
     .select()
     .from(types)
     .where(eq(types.boardId, boardId))
-    .orderBy(asc(types.name))
+    .orderBy(asc(types.name), asc(types.id))
 }
 
 export async function insertType(boardId: string, values: TypeContent) {
@@ -286,7 +286,7 @@ export async function listLinks(boardId: string) {
   // Direct select, not the relational builder: `db.query.links` caches its
   // column metadata on first import and silently drops columns added later
   // (e.g. `type`/`label`), which HMR does not rebuild.
-  return db.select().from(links).where(eq(links.boardId, boardId))
+  return db.select().from(links).where(eq(links.boardId, boardId)).orderBy(asc(links.id))
 }
 
 export async function insertLink(boardId: string, values: LinkContent, executor: Pick<typeof db, 'insert'> = db) {

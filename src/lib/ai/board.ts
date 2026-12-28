@@ -129,16 +129,14 @@ export function blockTitleFromData(
   }
 }
 
-export function blockBodyFromData(data: BlockData): string {
-  if ('markdown' in data) {
-    return (data.markdown ?? '').slice(0, TEXT_BODY_CHARS)
-  }
-  if ('content' in data) {
-    // M16 — AI-authored inline files carry their content; show it to the model
-    // so it can answer about and edit the file's contents.
-    return String(data.content ?? '').slice(0, TEXT_BODY_CHARS)
-  }
+export function rawBlockBody(data: BlockData): string {
+  if ('markdown' in data) return data.markdown ?? ''
+  if ('content' in data) return String(data.content ?? '')
   return ''
+}
+
+export function blockBodyFromData(data: BlockData): string {
+  return rawBlockBody(data).slice(0, TEXT_BODY_CHARS)
 }
 
 export function objectFieldsFromData(

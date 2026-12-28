@@ -1,6 +1,6 @@
 import type { z } from 'zod'
 import type { blockQuerySchema, traversalSchema } from './tools'
-import { blockBodyFromData, blockTitleFromData } from './board'
+import { blockBodyFromData, blockTitleFromData, rawBlockBody } from './board'
 import type { AiBoardInput, AiBlockInput, AiLinkInput } from './board'
 import { resolveObjectFields } from '#/lib/board/object-fields'
 
@@ -65,9 +65,8 @@ export function queryBlocks(board: AiBoardInput, query: Query) {
       && matches(fields[f.field], f),
     )) continue
     const { data } = block
-    const body = 'markdown' in data ? data.markdown : 'content' in data ? data.content : ''
     const info = describeBlock(board, block)
-    if (search && ![info.title, body, ...Object.values(fields)].some(v =>
+    if (search && !['name' in data ? data.name : info.title, rawBlockBody(data), ...Object.values(fields)].some(v =>
       String(v ?? '').toLowerCase().includes(search))) continue
     total++
     if (blocks.length >= limit) continue

@@ -56,6 +56,12 @@ import {
  * alone.
  */
 
+// Throw inside the transaction to roll back earlier writes in the same request.
+function assertBatchSucceeded(results: readonly { ok: boolean; error?: string }[]) {
+  const failure = results.find(result => !result.ok)
+  if (failure) throw new Error((failure.error ?? 'Batch failed.') + ' No changes saved.')
+}
+
 export interface AiServerToolsOptions {
   /** Viewers get only read tools. */
   canEdit?: boolean
@@ -150,8 +156,7 @@ export function createAiServerTools(
         results.push({ ok: true, id: row.id, kind, title: req.title })
       }
 
-      const failure = results.find(result => !result.ok)
-      if (failure) throw new Error(failure.error + ' No changes saved.')
+      assertBatchSucceeded(results)
       return { results }
     }),
   )
@@ -295,8 +300,7 @@ export function createAiServerTools(
       results.push({ id: edit.id, ok: true, changed })
     }
 
-    const failure = results.find(result => !result.ok)
-    if (failure) throw new Error(failure.error + ' No changes saved.')
+    assertBatchSucceeded(results)
     return { results }
   }))
 
