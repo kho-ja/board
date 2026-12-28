@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { getCookie } from '@tanstack/react-start/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const { insertValuesMock, deleteWhereMock, setCookieMock } = vi.hoisted(() => ({
@@ -9,6 +10,10 @@ const { insertValuesMock, deleteWhereMock, setCookieMock } = vi.hoisted(() => ({
 
 vi.mock('#/db/client', () => ({
   db: {
+    transaction: (run: (tx: object) => Promise<void>) => run({
+      insert: () => ({ values: insertValuesMock }),
+      delete: () => ({ where: deleteWhereMock }),
+    }),
     insert: vi.fn(() => ({ values: insertValuesMock })),
     delete: vi.fn(() => ({ where: deleteWhereMock })),
   },
@@ -105,6 +110,15 @@ describe('createSession opportunistic pruning', () => {
     expect(insertValuesMock).toHaveBeenCalledTimes(1)
     expect(setCookieMock).toHaveBeenCalledTimes(1)
     expect(deleteWhereMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('revokes the prior session before issuing a new cookie', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    vi.mocked(getCookie).mockReturnValueOnce('old-session')
+    await createSession('user-1')
+    expect(deleteWhereMock).toHaveBeenCalledBefore(insertValuesMock)
+    expect(insertValuesMock).toHaveBeenCalledBefore(setCookieMock)
+    expect(setCookieMock.mock.calls[0][1]).not.toBe('old-session')
   })
 
   it('skips pruning when the opportunistic roll misses', async () => {

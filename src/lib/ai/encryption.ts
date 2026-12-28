@@ -1,3 +1,4 @@
+import '@tanstack/react-start/server-only'
 /**
  * Simple AES-GCM encryption for storing API keys at rest.
  * Master key is derived from AI_ENCRYPTION_KEY env var (32 bytes base64).

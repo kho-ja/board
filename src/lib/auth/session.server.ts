@@ -65,9 +65,12 @@ export async function createSession(userId: string): Promise<void> {
   const token = randomBytes(32).toString('base64url')
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS)
 
-  await db.insert(sessions).values({ id: hashToken(token), userId, expiresAt })
-
   const cookieName = getSessionCookieName()
+  const previous = getCookie(cookieName) ?? getCookie(DEV_SESSION_COOKIE)
+  await db.transaction(async tx => {
+    if (previous) await tx.delete(sessions).where(eq(sessions.id, hashToken(previous)))
+    await tx.insert(sessions).values({ id: hashToken(token), userId, expiresAt })
+  })
   setCookie(cookieName, token, {
     ...cookieOptions(),
     maxAge: Math.floor(SESSION_TTL_MS / 1000),

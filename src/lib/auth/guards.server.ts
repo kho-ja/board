@@ -42,8 +42,9 @@ export async function optionalUser(): Promise<SessionUser | null> {
 export async function getBoardMembership(
   boardId: string,
   userId: string,
+  executor: Pick<typeof db, 'select'> = db,
 ): Promise<BoardMembership | null> {
-  const rows = await db
+  const rows = await executor
     .select()
     .from(boardMembers)
     .where(
@@ -66,14 +67,24 @@ export async function requireBoardAccess(
   minimum: BoardRole,
 ): Promise<BoardAccess> {
   const user = await requireUser()
-  const membership = await getBoardMembership(boardId, user.id)
+  const membership = await requireMembership(boardId, user.id, minimum, db)
+  return { user, membership }
+}
+
+export async function requireMembership(
+  boardId: string,
+  userId: string,
+  minimum: BoardRole,
+  executor: Pick<typeof db, 'select'>,
+): Promise<BoardMembership> {
+  const membership = await getBoardMembership(boardId, userId, executor)
   if (!membership) {
     throw new Error('Board not found.')
   }
   if (!roleAtLeast(membership.role, minimum)) {
     throw new Error('You do not have permission to do that on this board.')
   }
-  return { user, membership }
+  return membership
 }
 
 /** Read access (any member). */

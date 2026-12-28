@@ -40,8 +40,8 @@
       "runOnWorktreeCreate": false
     },
     {
-      "name": "DB Push (schema)",
-      "command": "npm run db:push",
+      "name": "DB Migrate",
+      "command": "npm run db:migrate",
       "icon": "configure",
       "runOnWorktreeCreate": false
     },

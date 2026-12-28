@@ -28,7 +28,7 @@ DATABASE_URL=postgres://user:password@localhost:5432/kho_ja
 Apply the schema and start the app:
 
 ```bash
-npm run db:push
+npm run db:migrate
 npm run dev
 ```
 

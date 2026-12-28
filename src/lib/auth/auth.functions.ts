@@ -1,3 +1,4 @@
+import { allowAuthAttempt, throttled } from './rate-limit.server'
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 
@@ -25,8 +26,11 @@ export interface AuthResult {
 }
 
 export const registerFn = createServerFn({ method: 'POST' })
-  .validator(z.object({ email: z.string(), password: z.string(), name: z.string().optional() }))
+  .validator(z.object({ email: z.string().max(320), password: z.string(), name: z.string().optional() }))
   .handler(async ({ data }): Promise<AuthResult> => {
+    if (!allowAuthAttempt('register', data.email)) {
+      return throttled
+    }
     const email = data.email?.trim() ?? ''
     if (!email || !email.includes('@')) {
       return { ok: false, error: 'Enter a valid email address.' }
@@ -35,10 +39,6 @@ export const registerFn = createServerFn({ method: 'POST' })
     const weak = validatePasswordStrength(data.password ?? '')
     if (weak) return { ok: false, error: weak }
 
-    if (await findUserByEmail(email)) {
-      return { ok: false, error: 'That email address is already registered.' }
-    }
-
     const passwordHash = await hashPassword(data.password)
     const user = await createUser({
       email,
@@ -46,22 +46,17 @@ export const registerFn = createServerFn({ method: 'POST' })
       name: data.name ?? null,
     })
 
-    // The first account to register takes over the board that the
-    // multi-tenancy migration left unclaimed, so a local install keeps the
-    // content it already had.
-    await claimUnclaimedBoard(user.id)
-
-    await createSession(user.id)
-
-    return {
-      ok: true,
-      user: { id: user.id, email: user.email, name: user.name },
-    }
+    // Only login issues a session. A duplicate gets the same public response.
+    if (user) await claimUnclaimedBoard(user.id)
+    return { ok: true }
   })
 
 export const loginFn = createServerFn({ method: 'POST' })
-  .validator(z.object({ email: z.string(), password: z.string() }))
+  .validator(z.object({ email: z.string().max(320), password: z.string() }))
   .handler(async ({ data }): Promise<AuthResult> => {
+    if (!allowAuthAttempt('login', data.email)) {
+      return throttled
+    }
     const email = data.email?.trim() ?? ''
     const user = await findUserByEmail(email)
 
