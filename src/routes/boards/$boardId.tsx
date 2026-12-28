@@ -624,8 +624,8 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
   )
 
   const handleConnectClick = useCallback(
-    (blockId: string) => {
-      if (!draftLink) {
+    (blockId: string, restart = false) => {
+      if (restart || !draftLink) {
         const rect = getBlockRect(blockId)
         const center = rect
           ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
@@ -666,6 +666,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
     }
 
     const onPointerUp = (e: PointerEvent) => {
+      if (e.button !== 0) return
       const target = (e.target as HTMLElement | null)?.closest?.('[data-block-id]')
       const targetId = target?.getAttribute('data-block-id')
       if (targetId && targetId !== draftLink.fromBlockId) {
@@ -706,6 +707,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
     handleBlockViewChange,
     handleRenameGroup,
     handleUnplaceBlocks,
+    handleDuplicate,
     handleUnplace,
     handleDeleteGroup,
     handleDeleteBlock,
@@ -1159,6 +1161,9 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
                 tool={tool}
                 isConnecting={draftLink !== null}
                 isConnectSource={draftLink?.fromBlockId === block.id}
+                onDuplicate={handleDuplicate}
+                onUnplace={handleUnplace}
+                onDeleteBlock={handleDeleteBlock}
                 onConnectClick={handleConnectClick}
                 onStartConnect={handleStartConnect}
                 onDragMove={handleDragMove}

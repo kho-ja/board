@@ -82,29 +82,16 @@ describe('BlockShell view context menu (M17)', () => {
     })
   })
 
-  it('does not fire on kinds without views and leaves the default context menu alone', () => {
-    const textBlock: ObservableBlock = {
-      id: 'note-1',
-      kind: 'text',
-      schemaVersion: '1',
+  it('targets the clicked text block without offering file views', () => {
+    const onDuplicate = vi.fn()
+    const { shell } = renderBlockWithRole('editor', {
+      id: 'note-1', kind: 'text', schemaVersion: '1',
       data: { kind: 'text', markdown: '# Note' },
-    }
-    const placement: ObservablePlacement = { blockId: 'note-1', positionX: 0, positionY: 0 }
-    const onBlockViewChange = vi.fn()
-    render(
-      <ViewportProvider>
-        <BlockShell
-          block={textBlock}
-          placement={placement}
-          onDragEnd={() => {}}
-          onBlockViewChange={onBlockViewChange}
-        />
-      </ViewportProvider>,
-    )
-    const shell = screen.getByText('Note').closest('.block-shell')!
-    fireEvent.contextMenu(shell, { clientX: 40, clientY: 40 })
-    expect(screen.queryByRole('menu')).toBeNull()
-    expect(onBlockViewChange).not.toHaveBeenCalled()
+    }, { onDuplicate })
+    fireEvent.contextMenu(shell)
+    expect(screen.queryByRole('menuitemradio')).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }))
+    expect(onDuplicate).toHaveBeenCalledWith('note-1')
   })
 })
 
@@ -231,6 +218,35 @@ describe('BlockShell viewer read-only enforcement', () => {
 
     expect(shell.querySelector('textarea')).toBeNull()
     expect(shell.classList.contains('is-editing')).toBe(false)
+  })
+
+  it('switches group layouts independently of file views', () => {
+    const { shell, onGroupViewChange, onBlockViewChange } = renderBlockWithRole('editor', groupBlock)
+    fireEvent.contextMenu(shell)
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'List' }))
+    expect(onGroupViewChange).toHaveBeenCalledWith(groupBlock.id, 'list')
+    expect(onBlockViewChange).not.toHaveBeenCalled()
+  })
+
+  it('opens the type schema for an object', () => {
+    const { shell, onEditSchema } = renderBlockWithRole('editor', objectBlock, { schema: customSchema })
+    fireEvent.contextMenu(shell)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit type schema' }))
+    expect(onEditSchema).toHaveBeenCalledWith(customSchema)
+  })
+
+  it.each([false, true])('respects permanent deletion confirmation %s', (confirmed) => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(confirmed)
+    const onDeleteBlock = vi.fn()
+    try {
+      const { shell } = renderBlockWithRole('editor', groupBlock, { onDeleteBlock })
+      fireEvent.contextMenu(shell)
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Delete permanently' }))
+      expect(confirm).toHaveBeenCalledOnce()
+      expect(onDeleteBlock).toHaveBeenCalledTimes(confirmed ? 1 : 0)
+    } finally {
+      confirm.mockRestore()
+    }
   })
 
   it('blocks double-click group view toggle and schema editing for viewers', () => {

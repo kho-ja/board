@@ -11,6 +11,7 @@ import { TextBlockEditor } from '#/blocks/text/TextBlock'
 import {
   ContextMenu,
   ContextMenuContent,
+  ContextMenuItem,
   ContextMenuLabel,
   ContextMenuRadioGroup,
   ContextMenuRadioItem,
@@ -57,7 +58,10 @@ interface BlockShellProps {
   tool?: Tool
   isConnecting?: boolean
   isConnectSource?: boolean
-  onConnectClick?: (blockId: string) => void
+  onDuplicate?: (blockId: string) => void
+  onUnplace?: (blockId: string) => void
+  onDeleteBlock?: (blockId: string) => void
+  onConnectClick?: (blockId: string, restart?: boolean) => void
   onStartConnect?: (blockId: string, side: PortSide, screenPos: Vec) => void
   onDragMove?: (blockId: string, pos: Vec) => void
   onDragEnd: (id: string, position: Vec) => void
@@ -100,6 +104,9 @@ export const BlockShell = memo(function BlockShell({
   tool,
   isConnecting = false,
   isConnectSource = false,
+  onDuplicate,
+  onUnplace,
+  onDeleteBlock,
   onConnectClick,
   onStartConnect,
   onDragMove,
@@ -311,17 +318,24 @@ export const BlockShell = memo(function BlockShell({
   // M17 — right-click view switcher: only kinds registered in the views
   // registry get a menu (files in v1). The stored view falls back to the
   // kind's default; the shell advertises the effective view via data-view.
-  const kindViews = viewsForKind(block.kind)
+  const kindViews = isGroup
+    ? [{ id: 'card', label: 'Card' }, { id: 'list', label: 'List' }]
+    : viewsForKind(block.kind)
   const storedView = (block.data as Partial<FileBlockData>).view
   const fileView =
     block.kind === 'file'
       ? (resolveView('file', storedView) ?? FILE_DEFAULT_VIEW)
       : undefined
-  const currentView = fileView
+  const currentView = isGroup ? (block.data as FileGroupBlockData).currentView : fileView
 
   const chooseView = (viewId: string, active: boolean) => {
     if (!canEdit) return
-    if (!active && onBlockViewChange) onBlockViewChange(block.id, viewId)
+    if (active) return
+    if (isGroup && (viewId === 'card' || viewId === 'list')) {
+      onGroupViewChange?.(block.id, viewId)
+    } else {
+      onBlockViewChange?.(block.id, viewId)
+    }
   }
 
   const enterEdit = (e: React.MouseEvent) => {
@@ -486,10 +500,11 @@ export const BlockShell = memo(function BlockShell({
   )
 
   return (
-    <ContextMenu>
+    <ContextMenu disabled={!canEdit || editing}>
       {shell}
-      {canEdit && kindViews.length > 0 && (
+      {canEdit && !editing && (
         <ContextMenuContent side="right" align="start" sideOffset={0} alignOffset={0}>
+          {kindViews.length > 0 && (
             <ContextMenuRadioGroup
               value={currentView ?? ''}
               onValueChange={(viewId) => chooseView(viewId, viewId === currentView)}
@@ -501,9 +516,31 @@ export const BlockShell = memo(function BlockShell({
                 </ContextMenuRadioItem>
               ))}
             </ContextMenuRadioGroup>
-            <ContextMenuSeparator />
-            <p className="px-1.5 py-1 text-xs text-muted-foreground">More actions coming soon</p>
-          </ContextMenuContent>
+          )}
+          {kindViews.length > 0 && <ContextMenuSeparator />}
+          {isObject && schema && onEditSchema && (
+            <ContextMenuItem onClick={() => onEditSchema(schema)}>Edit type schema</ContextMenuItem>
+          )}
+          {onDuplicate && <ContextMenuItem onClick={() => onDuplicate(block.id)}>Duplicate</ContextMenuItem>}
+          {onConnectClick && (
+            <ContextMenuItem onClick={() => onConnectClick(block.id, true)}>Connect from here</ContextMenuItem>
+          )}
+          {onUnplace && <ContextMenuItem onClick={() => onUnplace(block.id)}>Remove from board</ContextMenuItem>}
+          {onDeleteBlock && (
+            <>
+              <ContextMenuSeparator />
+              <ContextMenuItem variant="destructive" onClick={() => {
+                if (window.confirm(isGroup
+                  ? 'Delete this group permanently? Its files will be kept.'
+                  : 'Delete this block permanently, including its connections and group memberships?')) {
+                  onDeleteBlock(block.id)
+                }
+              }}>
+                Delete permanently
+              </ContextMenuItem>
+            </>
+          )}
+        </ContextMenuContent>
       )}
     </ContextMenu>
   )

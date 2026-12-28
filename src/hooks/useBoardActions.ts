@@ -488,6 +488,47 @@ export function useBoardActions({
     [collections, placementMap, runRecorded, setSelectedIds],
   )
 
+  const handleDuplicate = useCallback(
+    (sourceId: string) => {
+      const source = byId.get(sourceId)
+      const origin = placementMap.get(sourceId)
+      if (!source || !origin) return
+
+      const id = crypto.randomUUID()
+      const copy = {
+        id, kind: source.kind, schemaVersion: source.schemaVersion,
+        data: structuredClone(source.data),
+      }
+      const placement = {
+        blockId: id, positionX: origin.positionX + 32, positionY: origin.positionY + 32,
+      }
+      const members = memberships
+        .filter((m) => m.groupId === sourceId)
+        .map(({ memberId }) => ({ id: crypto.randomUUID(), groupId: id, memberId }))
+      let generation = 0
+      const insert = () => {
+        const attempt = ++generation
+        const tx = collections.blocksCollection.insert(copy)
+        void tx.isPersisted.promise.then(() => {
+          if (attempt !== generation) return
+          if (members.length) collections.membershipsCollection.insert(members)
+          collections.placementsCollection.insert(placement)
+        })
+      }
+      runRecorded('Duplicate block', insert, () => {
+        generation++
+        for (const m of members) {
+          if (collections.membershipsCollection.has(m.id)) collections.membershipsCollection.delete(m.id)
+        }
+        if (collections.placementsCollection.has(id)) collections.placementsCollection.delete(id)
+        collections.blocksCollection.delete(id)
+      }, insert)
+      setSelectedLinkId(null)
+      setSelectedIds(new Set([id]))
+    },
+    [byId, collections, memberships, placementMap, runRecorded, setSelectedIds, setSelectedLinkId],
+  )
+
   const handleUnplace = useCallback(
     (blockId: string) => {
       handleUnplaceBlocks([blockId])
@@ -648,6 +689,7 @@ export function useBoardActions({
     handleBlockViewChange,
     handleRenameGroup,
     handleUnplaceBlocks,
+    handleDuplicate,
     handleUnplace,
     handleDeleteGroup,
     handleDeleteBlock,
