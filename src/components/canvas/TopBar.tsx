@@ -1,3 +1,4 @@
+import { preloadSchema } from './panelLoaders'
 import ThemeToggle from '#/components/ThemeToggle'
 import { useBoardAccess } from '#/components/boards/BoardAccessProvider'
 import { BoardSwitcher } from '#/components/boards/BoardSwitcher'
@@ -50,6 +51,8 @@ export function TopBar({
             variant="outline"
             size="sm"
             className="group-create-button"
+            onPointerEnter={preloadSchema}
+            onFocus={preloadSchema}
             onClick={onCreateType}
             title="Create a custom object type schema"
           >

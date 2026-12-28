@@ -1,4 +1,9 @@
+import { useBoardActions, BLOCK_WIDTH, BLOCK_HEIGHT, sizeForBlock, updateBlockData, updatePlacement } from '#/hooks/useBoardActions'
 import { useLiveQuery } from '@tanstack/react-db'
+const AskPanel = lazy(async () => ({ default: (await loadAsk()).AskPanel }))
+const AIDrawer = lazy(async () => ({ default: (await loadDrawer()).AIDrawer }))
+const SchemaCreator = lazy(async () => ({ default: (await loadSchema()).SchemaCreator }))
+const SearchOverlay = lazy(async () => ({ default: (await import('#/components/canvas/SearchOverlay')).SearchOverlay }))
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createFileRoute, redirect } from '@tanstack/react-router'
@@ -10,20 +15,12 @@ import type {
   ObservablePlacement,
 } from '#/components/canvas/BlockShell'
 import type { DropTarget } from '#/components/canvas/BlockShell'
-import { LinksLayer } from '#/components/canvas/LinksLayer'
+import { LiveLinks, useCanvasDrag } from '#/components/canvas/useCanvasDrag'
+import { useBlockMeasurements } from '#/hooks/useBlockMeasurements'
+import { lazy, Suspense } from 'react'
+import { loadAsk, loadDrawer, loadSchema } from '#/components/canvas/panelLoaders'
 import type { PortSide, Rect } from '#/lib/canvas/geometry'
-import { computeBestAnchorPair, createBezierPath } from '#/lib/canvas/geometry'
-import {
-  buildBoardExport,
-  downloadJson,
-  exportFilename,
-  parseBoardExport,
-  type BoardExport,
-} from '#/lib/board/json'
-import { downloadBlob, pngFilename, renderBoardPng } from '#/lib/board/png'
-import type { PngBlockInput, PngLinkCurve } from '#/lib/board/png'
-import { blockTitle } from '#/components/canvas/BlockRenderer'
-import { formatBytes } from '#/blocks/file/FileCard'
+import { useBoardTransfers } from '#/hooks/useBoardTransfers'
 import {
   DEFAULT_CONNECTION_TYPE,
   connectionExists,
@@ -31,7 +28,6 @@ import {
 } from '#/lib/board/connections'
 import type { ConnectionType } from '#/types'
 import { MiniMap } from '#/components/canvas/MiniMap'
-import { AIDrawer } from '#/components/canvas/AIDrawer'
 import {
   alignTargets,
   distributeTargets,
@@ -46,8 +42,6 @@ import type { Tool } from '#/components/canvas/tools'
 import { makeFileBlock } from '#/blocks/file/makeFileBlock'
 import { LeftDock } from '#/components/canvas/LeftDock'
 import { Inspector } from '#/components/canvas/Inspector'
-import { AskPanel } from '#/components/canvas/AskPanel'
-import { SearchOverlay } from '#/components/canvas/SearchOverlay'
 import { StatusBar } from '#/components/canvas/StatusBar'
 import { TopBar } from '#/components/canvas/TopBar'
 import { useElementSize } from '#/hooks/useElementSize'
@@ -61,26 +55,18 @@ import {
   zoomAt,
 } from '#/lib/canvas/transform'
 import type { Vec, WorldRect } from '#/lib/canvas/transform'
-import { SchemaCreator } from '#/components/schema/SchemaCreator'
 import type {
-  BlockData,
   FieldValue,
-  FileBlockData,
-  FileGroupBlockData,
   ObjectBlockData,
   ObservableLink,
   SchemaDef,
-  TextBlockData,
   ViewDef,
 } from '#/types'
 import type { Collections } from '#/collections'
 import { getCollections } from '#/collections'
 import { BoardAccessProvider } from '#/components/boards/BoardAccessProvider'
 import { ShareDialog } from '#/components/boards/ShareDialog'
-import {
-  handleBoardKeyDown,
-  handleBoardPaste,
-} from '#/components/canvas/boardShortcuts'
+import { useBoardKeyboard } from '#/hooks/useBoardKeyboard'
 import {
   canAdministerBoard,
   canEditBoard,
@@ -117,52 +103,7 @@ export const Route = createFileRoute('/boards/$boardId')({
   component: BoardPage,
 })
 
-const BLOCK_WIDTH = 180
-const BLOCK_HEIGHT = 92
-const GROUP_WIDTH = 280
-const GROUP_HEIGHT = 220
-const OBJECT_WIDTH = 240
-const OBJECT_HEIGHT = 160
 const GRID_SPACING = 70
-const DEFAULT_TEXT = 'Text'
-
-const sizeForBlock = (kind: string) => {
-  if (kind === 'file-group') return { width: GROUP_WIDTH, height: GROUP_HEIGHT }
-  if (kind === 'file' || kind === 'text') return { width: BLOCK_WIDTH, height: BLOCK_HEIGHT }
-  return { width: OBJECT_WIDTH, height: OBJECT_HEIGHT }
-}
-
-/** Drop server-managed timestamps so imports get fresh ones on insert. */
-function stripRowDates<T extends { createdAt?: unknown; updatedAt?: unknown }>(
-  row: T,
-): Omit<T, 'createdAt' | 'updatedAt'> {
-  const copy = { ...row }
-  delete copy.createdAt
-  delete copy.updatedAt
-  return copy
-}
-
-const updatePlacement = (
-  collections: Collections,
-  blockId: string,
-  positionX: number,
-  positionY: number,
-) => {
-  collections.placementsCollection.update(blockId, (draft) => {
-    draft.positionX = positionX
-    draft.positionY = positionY
-  })
-}
-
-const updateBlockData = (
-  collections: Collections,
-  blockId: string,
-  data: BlockData,
-) => {
-  collections.blocksCollection.update(blockId, (draft) => {
-    draft.data = data
-  })
-}
 
 function BoardPage() {
   const { board } = Route.useLoaderData()
@@ -253,10 +194,10 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
   // M13 —Econnection type chosen in the picker while the Connector tool is
   // active; default (and symmetric fallback) is `related-to`.
   const [pendingLinkType, setPendingLinkType] = useState<ConnectionType>(DEFAULT_CONNECTION_TYPE)
-  const [livePositions, setLivePositions] = useState<Map<string, Vec>>(() => new Map())
-  const [measuredSizes, setMeasuredSizes] = useState<Map<string, { width: number; height: number }>>(
-    () => new Map(),
-  )
+  const byId = useMemo(() => new Map(blocks.map((b) => [b.id, b])), [blocks])
+  const { measuredSizes, register, elements } = useBlockMeasurements(byId)
+  const placementMap = useMemo(() => new Map(placements.map(p => [p.blockId, p])), [placements])
+  const { drag, handleDragMove, clearDrag } = useCanvasDrag(elements, placementMap, selectedIds)
   const [dockTab, setDockTab] = useState<'layers' | 'assets' | 'types'>('layers')
   const [aiOpen, setAiOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -279,43 +220,6 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
     },
     [],
   )
-  // Track live on-canvas block sizes so link anchors re-route the same commit
-  // a block's content wraps or resizes (text blocks use `width: max-content`).
-  // offsetWidth/offsetHeight are world units (unaffected by canvas zoom).
-  useEffect(() => {
-    const root = containerRef.current
-    if (!root || typeof ResizeObserver === 'undefined') return
-    const apply = (el: HTMLElement) => {
-      const id = el.getAttribute('data-block-id')
-      if (!id) return
-      const w = el.offsetWidth
-      const h = el.offsetHeight
-      if (w <= 0 || h <= 0) return
-      setMeasuredSizes((prev) => {
-        const cur = prev.get(id)
-        if (cur && cur.width === w && cur.height === h) return prev
-        const next = new Map(prev)
-        next.set(id, { width: w, height: h })
-        return next
-      })
-    }
-    const ro = new ResizeObserver((entries) => {
-      for (const entry of entries) apply(entry.target as HTMLElement)
-    })
-    const observeAll = () => {
-      root.querySelectorAll<HTMLElement>('[data-block-id]').forEach((el) => {
-        ro.observe(el)
-        apply(el)
-      })
-    }
-    observeAll()
-    const mo = new MutationObserver(observeAll)
-    mo.observe(root, { childList: true, subtree: true })
-    return () => {
-      mo.disconnect()
-      ro.disconnect()
-    }
-  }, [containerRef])
   const forcePan = tool === 'hand' || spaceHeld
   const { runRecorded, undo, redo } = useUndoRedo()
 
@@ -421,8 +325,12 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
     [viewport, width, height],
   )
 
+  const placementRect = useCallback((placement: ObservablePlacement, block: ObservableBlock) => {
+    const { width, height } = measuredSizes.get(block.id) ?? sizeForBlock(block.kind)
+    return rectFromWorldPoint({ x: placement.positionX, y: placement.positionY }, width, height)
+  }, [measuredSizes])
+
   const placedBlocks = useMemo(() => {
-    const byId = new Map(blocks.map((b) => [b.id, b]))
     const placed = placements
       .map((placement) => ({ placement, block: byId.get(placement.blockId) }))
       .filter(
@@ -433,36 +341,15 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
     return placed.filter(({ placement, block }) =>
       rectsOverlap(
         visibleRect,
-        rectFromWorldPoint(
-          { x: placement.positionX, y: placement.positionY },
-          sizeForBlock(block.kind).width,
-          sizeForBlock(block.kind).height,
-        ),
+        placementRect(placement, block),
       ),
     )
-  }, [blocks, placements, visibleRect])
+  }, [byId, placementRect, placements, visibleRect])
 
-  const byId = useMemo(() => new Map(blocks.map((b) => [b.id, b])), [blocks])
   const unplacedBlockIds = useMemo(
     () => new Set(unplaced.map((b) => b.id)),
     [unplaced],
   )
-
-  // Prune measured sizes for deleted blocks so the cache doesn't grow.
-  useEffect(() => {
-    setMeasuredSizes((prev) => {
-      if (prev.size === 0) return prev
-      let changed = false
-      const next = new Map(prev)
-      for (const id of prev.keys()) {
-        if (!byId.has(id)) {
-          next.delete(id)
-          changed = true
-        }
-      }
-      return changed ? next : prev
-    })
-  }, [byId])
 
   const membersByGroup = useMemo(() => {
     const map = new Map<string, ObservableBlock[]>()
@@ -514,7 +401,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
   useEffect(() => {
     if (selectedIds.size !== 1 || !visibleRect || width <= 0 || height <= 0) return
     const id = Array.from(selectedIds)[0]
-    const placement = placements.find((p) => p.blockId === id)
+    const placement = placementMap.get(id)
     const block = byId.get(id)
     if (!placement || !block) return
     const size = sizeForBlock(block.kind)
@@ -535,7 +422,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
     })
   }, [
     selectedIds,
-    placements,
+    placementMap,
     byId,
     visibleRect,
     viewport.scale,
@@ -627,65 +514,16 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
 
 
 
-  // M10 —Erelative group drag: when the dragged block belongs to a
-  // multi-selection, every selected placement follows by the same world delta
-  // (computed against committed placements so it never accumulates).
-  const handleDragMove = useCallback(
-    (blockId: string, pos: Vec) => {
-      const base = placements.find((p) => p.blockId === blockId)
-      if (!base) {
-        setLivePositions((prev) => {
-          const next = new Map(prev)
-          next.set(blockId, pos)
-          return next
-        })
-        return
-      }
-      const dx = pos.x - base.positionX
-      const dy = pos.y - base.positionY
-      const group =
-        selectedIds.has(blockId) && selectedIds.size > 1
-          ? Array.from(selectedIds)
-          : [blockId]
-      setLivePositions((prev) => {
-        const next = new Map(prev)
-        for (const id of group) {
-          const b = placements.find((p) => p.blockId === id)
-          if (!b) continue
-          next.set(id, { x: b.positionX + dx, y: b.positionY + dy })
-        }
-        return next
-      })
-    },
-    [placements, selectedIds],
-  )
-
   const getBlockRect = useCallback(
     (blockId: string): Rect | null => {
-      const live = livePositions.get(blockId)
-      const placement = placements.find((p) => p.blockId === blockId)
-      if (!live && !placement) return null
+      const placement = placementMap.get(blockId)
+      if (!placement) return null
       const block = byId.get(blockId)
       const kind = block?.kind ?? ''
       const size = sizeForBlock(kind)
-      const x = live ? live.x : placement!.positionX
-      const y = live ? live.y : placement!.positionY
-      // Prefer the ResizeObserver-measured size (tracks max-content text
-      // blocks as they wrap/resize); fall back to a sync DOM read on first
-      // paint before the observer fires, then to fixed sizes when unmounted.
-      const measured = measuredSizes.get(blockId)
-      let width = measured?.width ?? size.width
-      let height = measured?.height ?? size.height
-      if (!measured && typeof document !== 'undefined') {
-        const el = document.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`)
-        if (el && el.offsetWidth > 0 && el.offsetHeight > 0) {
-          width = el.offsetWidth
-          height = el.offsetHeight
-        }
-      }
-      return { x, y, width, height }
+      return { x: placement.positionX, y: placement.positionY, ...(measuredSizes.get(blockId) ?? size) }
     },
-    [byId, livePositions, measuredSizes, placements],
+    [byId, measuredSizes, placementMap],
   )
 
   const handleCreateLink = useCallback(
@@ -855,96 +693,31 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
     }
   }, [byId, links, selectedLinkId])
 
-  // M10 —Egroup drag commit: all selected placements move together in a
-  // single batched undo/redo action. Members without a placement (selected
-  // from the dock but never placed) are skipped.
-  const handleDragEnd = (blockId: string, position: Vec) => {
-    const group =
-      selectedIds.has(blockId) && selectedIds.size > 1
-        ? Array.from(selectedIds)
-        : [blockId]
-    setLivePositions((prev) => {
-      let changed = false
-      const next = new Map(prev)
-      for (const id of group) {
-        if (next.delete(id)) changed = true
-      }
-      return changed ? next : prev
-    })
-
-    const base = placements.find((p) => p.blockId === blockId)
-    if (!base) {
-      const placement = {
-        blockId,
-        positionX: position.x,
-        positionY: position.y,
-      }
-      runRecorded(
-        'Place block',
-        () => void collections.placementsCollection.insert(placement),
-        () => void collections.placementsCollection.delete(blockId),
-        () => void collections.placementsCollection.insert(placement),
-      )
-      return
-    }
-
-    const dx = position.x - base.positionX
-    const dy = position.y - base.positionY
-    if (dx === 0 && dy === 0) return
-
-    const moves: {
-      id: string
-      prevX: number
-      prevY: number
-      nextX: number
-      nextY: number
-    }[] = []
-    for (const id of group) {
-      const p = placements.find((pl) => pl.blockId === id)
-      if (!p) continue
-      moves.push({
-        id,
-        prevX: p.positionX,
-        prevY: p.positionY,
-        nextX: Math.round(p.positionX + dx),
-        nextY: Math.round(p.positionY + dy),
-      })
-    }
-    if (moves.length === 0) return
-    if (moves.every((m) => m.prevX === m.nextX && m.prevY === m.nextY)) return
-
-    const label = moves.length === 1 ? 'Move block' : `Move ${moves.length} blocks`
-    runRecorded(
-      label,
-      () => {
-        for (const m of moves) {
-          collections.placementsCollection.update(m.id, (draft) => {
-            draft.positionX = m.nextX
-            draft.positionY = m.nextY
-          })
-        }
-      },
-      () => {
-        for (const m of moves) {
-          collections.placementsCollection.update(m.id, (draft) => {
-            draft.positionX = m.prevX
-            draft.positionY = m.prevY
-          })
-        }
-      },
-      () => {
-        for (const m of moves) {
-          collections.placementsCollection.update(m.id, (draft) => {
-            draft.positionX = m.nextX
-            draft.positionY = m.nextY
-          })
-        }
-      },
-    )
-  }
+  const {
+    handleDragEnd,
+    commitText,
+    addTextAt,
+    placeBlockAt,
+    handlePlaceAsset,
+    createGroup,
+    handleDropBlockOnGroup,
+    handleRemoveFromGroup,
+    handleGroupViewChange,
+    handleBlockViewChange,
+    handleRenameGroup,
+    handleUnplaceBlocks,
+    handleUnplace,
+    handleDeleteGroup,
+    handleDeleteBlock,
+    handleDeleteBlocks,
+  } = useBoardActions({
+    selectedIds, placementMap, clearDrag, collections, runRecorded, byId,
+    blocks, memberships, links, selectedLinkId, setSelectedIds,
+    setSelectedLinkId, setTool, viewCenter, viewport, containerRef,
+  })
 
   const handleUpdatePosition = (blockId: string, x: number, y: number) => {
-    const existing = placements.find((p) => p.blockId === blockId)
+    const existing = placementMap.get(blockId)
     if (!existing) return
     const prevX = existing.positionX
     const prevY = existing.positionY
@@ -972,7 +745,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
     (label: string, targets: { id: string; x: number; y: number }[]) => {
       const moves: { id: string; prevX: number; prevY: number; nextX: number; nextY: number }[] = []
       for (const t of targets) {
-        const p = placements.find((pl) => pl.blockId === t.id)
+        const p = placementMap.get(t.id)
         if (!p) continue
         if (p.positionX === t.x && p.positionY === t.y) continue
         moves.push({ id: t.id, prevX: p.positionX, prevY: p.positionY, nextX: t.x, nextY: t.y })
@@ -1006,7 +779,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
         },
       )
     },
-    [collections, placements, runRecorded],
+    [collections, placementMap, runRecorded],
   )
 
   const handleAlignSelected = useCallback(
@@ -1030,271 +803,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
     [commitMoveTargets, selectedRects],
   )
 
-  // M11 —Efull-board export / import / PNG snapshot.
-  //
-  // Import replaces the whole board so a file round-trips the exact state;
-  // the previous board is captured for a one-step undo. The wipe set is read
-  // from a ref at call time (not from the record-time closure) so undo/redo
-  // always remove what is actually on the board when they run.
-  const liveRowsRef = useRef({ blocks, placements, memberships, links, types, views })
-  liveRowsRef.current = { blocks, placements, memberships, links, types, views }
-
-  const replaceAllRows = useCallback(
-    async (rows: BoardExport) => {
-      const c = collections
-      const current = liveRowsRef.current
-      const wipeTxs = [
-        ...current.links.map((l) => c.linksCollection.delete(l.id)),
-        ...current.memberships.map((m) => c.membershipsCollection.delete(m.id)),
-        ...current.placements.map((p) => c.placementsCollection.delete(p.blockId)),
-        ...current.blocks.map((b) => c.blocksCollection.delete(b.id)),
-        ...current.types.map((t) => c.typesCollection.delete(t.id)),
-        ...current.views.map((v) => c.viewsCollection.delete(v.id)),
-      ]
-      await Promise.all(wipeTxs.map((t) => t.isPersisted.promise))
-      // Parents before children: placements/memberships/links carry FKs to blocks.
-      const parentTxs = [
-        ...rows.blocks.map((b) => c.blocksCollection.insert(stripRowDates(b))),
-        ...rows.types.map((t) => c.typesCollection.insert(stripRowDates(t))),
-        ...rows.views.map((v) => c.viewsCollection.insert(stripRowDates(v))),
-      ]
-      await Promise.all(parentTxs.map((t) => t.isPersisted.promise))
-      for (const p of rows.placements) {
-        c.placementsCollection.insert({
-          blockId: p.blockId,
-          positionX: p.positionX,
-          positionY: p.positionY,
-        })
-      }
-      for (const m of rows.memberships) c.membershipsCollection.insert(stripRowDates(m))
-      for (const l of rows.links) c.linksCollection.insert(stripRowDates(l))
-    },
-    [collections],
-  )
-
-  const handleExportJson = useCallback(() => {
-    const payload = buildBoardExport({
-      blocks: [...blocks],
-      placements: [...placements],
-      memberships: [...memberships],
-      links: [...links],
-      types: [...types],
-      views: [...views],
-    })
-    downloadJson(exportFilename(), payload)
-    notify(
-      `Exported ${blocks.length} blocks, ${placements.length} placed, ${links.length} links.`,
-    )
-  }, [blocks, links, memberships, notify, placements, types, views])
-
-  const handleImportBoardFile = useCallback(
-    (file: File) => {
-      void (async () => {
-        let data: BoardExport
-        try {
-          const parsed = parseBoardExport(JSON.parse(await file.text()))
-          if (!parsed.ok) {
-            notify(`Import failed: ${parsed.error}`)
-            return
-          }
-          data = parsed.data
-        } catch {
-          notify('Import failed: that file is not valid board JSON.')
-          return
-        }
-        const prev = liveRowsRef.current
-        const prevSnapshot: BoardExport = {
-          app: 'kho-ja.board',
-          version: 1,
-          exportedAt: new Date().toISOString(),
-          blocks: structuredClone(prev.blocks),
-          placements: structuredClone(prev.placements),
-          memberships: structuredClone(prev.memberships),
-          links: structuredClone(prev.links),
-          types: structuredClone(prev.types),
-          views: structuredClone(prev.views),
-        }
-        runRecorded(
-          `Import board (${data.blocks.length} blocks)`,
-          () => void replaceAllRows(data),
-          () => void replaceAllRows(prevSnapshot),
-          () => void replaceAllRows(data),
-        )
-        setSelectedIds(new Set())
-        setSelectedLinkId(null)
-        notify(`Imported ${data.blocks.length} blocks, ${data.placements.length} placed.`)
-      })()
-    },
-    [notify, replaceAllRows, runRecorded],
-  )
-
-  const handleExportPng = useCallback(() => {
-    void (async () => {
-      const pngBlocks: PngBlockInput[] = []
-      for (const p of placements) {
-        const rect = getBlockRect(p.blockId)
-        const block = byId.get(p.blockId)
-        if (!rect || !block) continue
-        const data = block.data
-        if (block.kind === 'text') {
-          const text = data as TextBlockData
-          pngBlocks.push({ rect, kind: 'text', title: '', body: text.markdown.split('\n') })
-        } else if (block.kind === 'file') {
-          const file = data as FileBlockData
-          pngBlocks.push({
-            rect,
-            kind: 'file',
-            title: file.name,
-            subtitle: `${formatBytes(file.size)}${file.mimeType ? ` · ${file.mimeType}` : ''}`,
-          })
-        } else if (block.kind === 'file-group') {
-          const group = data as FileGroupBlockData
-          const members = membersByGroup.get(block.id) ?? []
-          pngBlocks.push({
-            rect,
-            kind: 'file-group',
-            title: group.name,
-            subtitle: `${members.length} ${members.length === 1 ? 'file' : 'files'}`,
-            body: members.map((m) => blockTitle(m, types)),
-          })
-        } else {
-          const values = (data as ObjectBlockData).values ?? {}
-          pngBlocks.push({
-            rect,
-            kind: block.kind,
-            title: blockTitle(block, types),
-            body: Object.entries(values).map(([k, v]) =>
-              v === null || v === undefined ? `${k}: —` : `${k}: ${String(v)}`,
-            ),
-          })
-        }
-      }
-      if (pngBlocks.length === 0) {
-        notify('Nothing to export: the board is empty.')
-        return
-      }
-      const pngLinks: PngLinkCurve[] = []
-      for (const l of links) {
-        const ra = getBlockRect(l.blockAId)
-        const rb = getBlockRect(l.blockBId)
-        if (!ra || !rb) continue
-        const { start, end } = computeBestAnchorPair(ra, rb)
-        pngLinks.push({
-          d: createBezierPath(start, end),
-          startX: start.x,
-          startY: start.y,
-          endX: end.x,
-          endY: end.y,
-          type: resolveType(l),
-        })
-      }
-      const bounds = {
-        minX: Math.min(...pngBlocks.map((b) => b.rect.x)),
-        minY: Math.min(...pngBlocks.map((b) => b.rect.y)),
-        maxX: Math.max(...pngBlocks.map((b) => b.rect.x + b.rect.width)),
-        maxY: Math.max(...pngBlocks.map((b) => b.rect.y + b.rect.height)),
-      }
-      try {
-        const blob = await renderBoardPng(pngBlocks, pngLinks, bounds)
-        downloadBlob(blob, pngFilename())
-        notify(`Exported PNG (${pngBlocks.length} blocks).`)
-      } catch (e) {
-        notify(`PNG export failed: ${e instanceof Error ? e.message : 'unknown error'}`)
-      }
-    })()
-  }, [byId, getBlockRect, links, membersByGroup, notify, placements, types])
-
-  const commitText = (blockId: string, markdown: string) => {
-    const block = blocks.find((b) => b.id === blockId)
-    const prev = block?.data
-    runRecorded(
-      'Edit text',
-      () => {
-        collections.blocksCollection.update(blockId, (draft) => {
-          draft.data = { kind: 'text', markdown } satisfies TextBlockData
-        })
-      },
-      () => {
-        if (prev) {
-          collections.blocksCollection.update(blockId, (draft) => {
-            draft.data = prev
-          })
-        }
-      },
-      () => {
-        collections.blocksCollection.update(blockId, (draft) => {
-          draft.data = { kind: 'text', markdown } satisfies TextBlockData
-        })
-      },
-    )
-  }
-
-  const addTextAt = useCallback(
-    async (world: Vec, initialText = DEFAULT_TEXT) => {
-      const id = crypto.randomUUID()
-      const block = {
-        id,
-        kind: 'text',
-        data: { kind: 'text', markdown: initialText } satisfies TextBlockData,
-        schemaVersion: '1',
-      }
-      const placement = {
-        blockId: id,
-        positionX: Math.round(world.x - BLOCK_WIDTH / 2),
-        positionY: Math.round(world.y - BLOCK_HEIGHT / 2),
-      }
-      runRecorded(
-        'Add text',
-        () => {
-          const tx = collections.blocksCollection.insert(block)
-          void tx.isPersisted.promise.then(() => {
-            collections.placementsCollection.insert(placement)
-          })
-        },
-        () => {
-          collections.placementsCollection.delete(id)
-          collections.blocksCollection.delete(id)
-        },
-        () => {
-          const tx = collections.blocksCollection.insert(block)
-          void tx.isPersisted.promise.then(() => {
-            collections.placementsCollection.insert(placement)
-          })
-        },
-      )
-      setSelectedIds(new Set([id]))
-    },
-    [collections, runRecorded],
-  )
-
-  const placeBlockAt = useCallback(
-    (blockId: string, world: Vec) => {
-      const existing = placements.find((p) => p.blockId === blockId)
-      if (existing) return
-      const size = sizeForBlock(byId.get(blockId)?.kind ?? '')
-      const placement = {
-        blockId,
-        positionX: Math.round(world.x - size.width / 2),
-        positionY: Math.round(world.y - size.height / 2),
-      }
-      runRecorded(
-        'Place block',
-        () => void collections.placementsCollection.insert(placement),
-        () => void collections.placementsCollection.delete(blockId),
-        () => void collections.placementsCollection.insert(placement),
-      )
-      setSelectedIds(new Set([blockId]))
-      setTool('move')
-    },
-    [byId, collections, placements, runRecorded],
-  )
-
-  const handlePlaceAsset = useCallback(
-    (blockId: string) => {
-      placeBlockAt(blockId, viewCenter())
-    },
-    [placeBlockAt, viewCenter],
-  )
+  const { handleExportJson, handleImportBoardFile, handleExportPng } = useBoardTransfers({ blocks, placements, memberships, links, types, views, collections, byId, membersByGroup, getBlockRect, notify, runRecorded, setSelectedIds, setSelectedLinkId })
 
   // M14 —Ejump to a search result: pan the viewport so the block is centered
   // (kept at the current zoom), select it, and clear the palette. Unplaced
@@ -1304,7 +813,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
       setSearchOpen(false)
       const block = byId.get(blockId)
       if (!block) return
-      const placement = placements.find((p) => p.blockId === blockId)
+      const placement = placementMap.get(blockId)
       if (!placement) {
         void placeBlockAt(blockId, viewCenter())
         return
@@ -1323,7 +832,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
       }
       selectOnly(blockId)
     },
-    [byId, placeBlockAt, placements, selectOnly, setViewport, viewCenter, viewport.scale, width, height],
+    [byId, placeBlockAt, placementMap, selectOnly, setViewport, viewCenter, viewport.scale, width, height],
   )
 
   // Cascade-import dropped/picked files as `file` blocks (metadata only), each
@@ -1419,47 +928,6 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
     [importFiles],
   )
 
-  const createGroup = useCallback(async () => {
-    const id = crypto.randomUUID()
-    const origin = viewCenter()
-    const block = {
-      id,
-      kind: 'file-group',
-      data: {
-        kind: 'file-group',
-        name: 'File Group',
-        currentView: 'card',
-      } satisfies FileGroupBlockData,
-      schemaVersion: '1',
-    }
-    const placement: ObservablePlacement = {
-      blockId: id,
-      positionX: Math.round(origin.x - GROUP_WIDTH / 2),
-      positionY: Math.round(origin.y - GROUP_HEIGHT / 2),
-    }
-    runRecorded(
-      'Create group',
-      () => {
-        const tx = collections.blocksCollection.insert(block)
-        void tx.isPersisted.promise.then(() => {
-          collections.placementsCollection.insert(placement)
-        })
-      },
-      () => {
-        collections.placementsCollection.delete(id)
-        collections.blocksCollection.delete(id)
-      },
-      () => {
-        const tx = collections.blocksCollection.insert(block)
-        void tx.isPersisted.promise.then(() => {
-          collections.placementsCollection.insert(placement)
-        })
-      },
-    )
-    setTool('move')
-    setSelectedIds(new Set([id]))
-  }, [collections, viewCenter, runRecorded])
-
   const handleDropFilesOnGroup = useCallback(
     (groupId: string, files: File[], dropPoint: Vec) => {
       const rect = containerRef.current?.getBoundingClientRect()
@@ -1504,427 +972,44 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
   )
 
   const onDropTargetChange = useCallback((target: DropTarget | null) => {
-    setActiveDrop(target)
+    setActiveDrop(prev => prev?.groupId === target?.groupId ? prev : target)
   }, [])
-
-  const handleDropBlockOnGroup = useCallback(
-    (groupId: string, blockId: string, client: Vec) => {
-      const block = byId.get(blockId)
-      if (!block || block.kind !== 'file') return
-      const group = byId.get(groupId)
-      if (!group || group.kind !== 'file-group') return
-
-      const existingPlacement = placements.find((p) => p.blockId === blockId)
-      const existingMembership = memberships.find(
-        (m) => m.groupId === groupId && m.memberId === blockId,
-      )
-      const membership: ObservableMembership = {
-        id: crypto.randomUUID(),
-        groupId,
-        memberId: blockId,
-      }
-
-      const rect = containerRef.current?.getBoundingClientRect()
-      const world =
-        rect && rect.width > 0 && rect.height > 0
-          ? screenToWorld(viewport, { x: client.x - rect.left, y: client.y - rect.top })
-          : viewCenter()
-
-      // A pointer drag may have left live positions behind for the whole
-      // selection; the drop supersedes them.
-      setLivePositions(new Map())
-      runRecorded(
-        'Add to group',
-        () => {
-          if (!existingMembership) {
-            collections.membershipsCollection.insert(membership)
-          }
-          if (!existingPlacement) {
-            const size = sizeForBlock(block.kind)
-            collections.placementsCollection.insert({
-              blockId,
-              positionX: Math.round(world.x - size.width / 2),
-              positionY: Math.round(world.y - size.height / 2),
-            })
-          }
-        },
-        () => {
-          if (!existingMembership) {
-            collections.membershipsCollection.delete(membership.id)
-          }
-          if (!existingPlacement) {
-            collections.placementsCollection.delete(blockId)
-          }
-        },
-        () => {
-          if (!existingMembership) {
-            collections.membershipsCollection.insert(membership)
-          }
-          if (!existingPlacement) {
-            const size = sizeForBlock(block.kind)
-            collections.placementsCollection.insert({
-              blockId,
-              positionX: Math.round(world.x - size.width / 2),
-              positionY: Math.round(world.y - size.height / 2),
-            })
-          }
-        },
-      )
-    },
-    [byId, collections, containerRef, memberships, placements, runRecorded, viewCenter, viewport],
-  )
-
-  const handleRemoveFromGroup = useCallback(
-    (groupId: string, memberId: string, world: Vec) => {
-      const membership = memberships.find(
-        (m) => m.groupId === groupId && m.memberId === memberId,
-      )
-      if (!membership) return
-      const block = byId.get(memberId)
-      const existing = placements.find((p) => p.blockId === memberId)
-      const size = block ? sizeForBlock(block.kind) : { width: 220, height: 80 }
-      const newPlacement: ObservablePlacement = {
-        blockId: memberId,
-        positionX: Math.round(world.x - size.width / 2),
-        positionY: Math.round(world.y - size.height / 2),
-      }
-
-      runRecorded(
-        'Extract from group',
-        () => {
-          collections.membershipsCollection.delete(membership.id)
-          if (existing) {
-            updatePlacement(collections, memberId, newPlacement.positionX, newPlacement.positionY)
-          } else {
-            collections.placementsCollection.insert(newPlacement)
-          }
-        },
-        () => {
-          collections.membershipsCollection.insert(membership)
-          if (existing) {
-            updatePlacement(collections, memberId, existing.positionX, existing.positionY)
-          } else {
-            collections.placementsCollection.delete(memberId)
-          }
-        },
-        () => {
-          collections.membershipsCollection.delete(membership.id)
-          if (existing) {
-            updatePlacement(collections, memberId, newPlacement.positionX, newPlacement.positionY)
-          } else {
-            collections.placementsCollection.insert(newPlacement)
-          }
-        },
-      )
-      setSelectedIds(new Set([memberId]))
-    },
-    [byId, collections, memberships, placements, runRecorded],
-  )
-
-  const handleGroupViewChange = useCallback(
-    (blockId: string, view: 'card' | 'list') => {
-      const block = blocks.find((b) => b.id === blockId)
-      if (!block) return
-      const prevData = block.data
-      const nextData: FileGroupBlockData = {
-        kind: 'file-group',
-        name: (prevData as FileGroupBlockData).name,
-        currentView: view,
-      }
-      runRecorded(
-        'Change view',
-        () => void updateBlockData(collections, blockId, nextData),
-        () => void updateBlockData(collections, blockId, prevData as FileGroupBlockData),
-        () => void updateBlockData(collections, blockId, nextData),
-      )
-    },
-    [blocks, collections, runRecorded],
-  )
-
-  // M17 —Eper-block render view (right-click menu): only the view field
-  // changes; everything else about the file stays untouched.
-  const handleBlockViewChange = useCallback(
-    (blockId: string, view: string) => {
-      const block = blocks.find((b) => b.id === blockId)
-      if (!block || block.kind !== 'file') return
-      const prevData = block.data as FileBlockData
-      const nextData: FileBlockData = { ...prevData, view: view as FileBlockData['view'] }
-      runRecorded(
-        'Change view',
-        () => void updateBlockData(collections, blockId, nextData),
-        () => void updateBlockData(collections, blockId, prevData),
-        () => void updateBlockData(collections, blockId, nextData),
-      )
-    },
-    [blocks, collections, runRecorded],
-  )
-
-  const handleRenameGroup = useCallback(
-    (blockId: string, name: string) => {
-      const trimmed = name.trim()
-      if (!trimmed) return
-      const block = blocks.find((b) => b.id === blockId)
-      if (!block) return
-      const prevData = block.data
-      const prev = prevData as FileGroupBlockData
-      const nextData: FileGroupBlockData = {
-        kind: 'file-group',
-        name: trimmed,
-        currentView: prev.currentView,
-      }
-      runRecorded(
-        'Rename group',
-        () => void updateBlockData(collections, blockId, nextData),
-        () => void updateBlockData(collections, blockId, prevData as FileGroupBlockData),
-        () => void updateBlockData(collections, blockId, nextData),
-      )
-    },
-    [blocks, collections, runRecorded],
-  )
-
-  const handleUnplaceBlocks = useCallback(
-    (blockIds: Iterable<string>) => {
-      const ids = Array.from(blockIds)
-      const toUnplace: ObservablePlacement[] = []
-      for (const id of ids) {
-        const existing = placements.find((p) => p.blockId === id)
-        if (existing) {
-          toUnplace.push({
-            blockId: existing.blockId,
-            positionX: existing.positionX,
-            positionY: existing.positionY,
-          })
-        }
-      }
-      if (toUnplace.length === 0) return
-      const label =
-        toUnplace.length === 1 ? 'Remove from board' : `Remove ${toUnplace.length} blocks`
-      runRecorded(
-        label,
-        () => {
-          for (const p of toUnplace) {
-            collections.placementsCollection.delete(p.blockId)
-          }
-        },
-        () => {
-          for (const p of toUnplace) {
-            collections.placementsCollection.insert(p)
-          }
-        },
-        () => {
-          for (const p of toUnplace) {
-            collections.placementsCollection.delete(p.blockId)
-          }
-        },
-      )
-      setSelectedIds((prev) => {
-        const next = new Set(prev)
-        for (const p of toUnplace) next.delete(p.blockId)
-        return next
-      })
-    },
-    [collections, placements, runRecorded],
-  )
-
-  const handleUnplace = useCallback(
-    (blockId: string) => {
-      handleUnplaceBlocks([blockId])
-    },
-    [handleUnplaceBlocks],
-  )
-
-  const handleDeleteGroup = useCallback(
-    (groupId: string) => {
-      const groupMemberships = memberships.filter((m) => m.groupId === groupId)
-      const groupPlacement = placements.find((p) => p.blockId === groupId)
-      runRecorded(
-        'Delete group',
-        () => {
-          for (const m of groupMemberships) {
-            collections.membershipsCollection.delete(m.id)
-          }
-          collections.placementsCollection.delete(groupId)
-        },
-        () => {
-          if (groupPlacement) {
-            collections.placementsCollection.insert(groupPlacement)
-          }
-          for (const m of groupMemberships) {
-            collections.membershipsCollection.insert(m)
-          }
-        },
-        () => {
-          for (const m of groupMemberships) {
-            collections.membershipsCollection.delete(m.id)
-          }
-          collections.placementsCollection.delete(groupId)
-        },
-      )
-      setSelectedIds((prev) => {
-        const next = new Set(prev)
-        next.delete(groupId)
-        return next
-      })
-    },
-    [collections, memberships, placements, runRecorded],
-  )
-
-  const handleDeleteBlocks = useCallback(
-    (blockIds: Iterable<string>) => {
-      const ids = Array.from(blockIds)
-      const toDeleteBlocks: ObservableBlock[] = []
-      const toDeletePlacements: ObservablePlacement[] = []
-      const toDeleteMemberships: ObservableMembership[] = []
-      const toDeleteLinks: ObservableLink[] = []
-
-      for (const id of ids) {
-        const block = byId.get(id)
-        if (block) toDeleteBlocks.push(block)
-
-        const placement = placements.find((p) => p.blockId === id)
-        if (placement) toDeletePlacements.push(placement)
-
-        for (const m of memberships) {
-          if (m.memberId === id || m.groupId === id) {
-            if (!toDeleteMemberships.some((existing) => existing.id === m.id)) {
-              toDeleteMemberships.push(m)
-            }
-          }
-        }
-
-        for (const l of links) {
-          if (l.blockAId === id || l.blockBId === id) {
-            if (!toDeleteLinks.some((existing) => existing.id === l.id)) {
-              toDeleteLinks.push(l)
-            }
-          }
-        }
-      }
-
-      if (toDeleteBlocks.length === 0) return
-
-      const label =
-        toDeleteBlocks.length === 1
-          ? `Delete ${toDeleteBlocks[0].kind}`
-          : `Delete ${toDeleteBlocks.length} assets`
-
-      runRecorded(
-        label,
-        () => {
-          for (const l of toDeleteLinks) {
-            collections.linksCollection.delete(l.id)
-          }
-          for (const m of toDeleteMemberships) {
-            collections.membershipsCollection.delete(m.id)
-          }
-          for (const p of toDeletePlacements) {
-            collections.placementsCollection.delete(p.blockId)
-          }
-          for (const b of toDeleteBlocks) {
-            collections.blocksCollection.delete(b.id)
-          }
-        },
-        () => {
-          for (const b of toDeleteBlocks) {
-            collections.blocksCollection.insert(b)
-          }
-          for (const p of toDeletePlacements) {
-            collections.placementsCollection.insert(p)
-          }
-          for (const m of toDeleteMemberships) {
-            collections.membershipsCollection.insert(m)
-          }
-          for (const l of toDeleteLinks) {
-            collections.linksCollection.insert(l)
-          }
-        },
-        () => {
-          for (const l of toDeleteLinks) {
-            collections.linksCollection.delete(l.id)
-          }
-          for (const m of toDeleteMemberships) {
-            collections.membershipsCollection.delete(m.id)
-          }
-          for (const p of toDeletePlacements) {
-            collections.placementsCollection.delete(p.blockId)
-          }
-          for (const b of toDeleteBlocks) {
-            collections.blocksCollection.delete(b.id)
-          }
-        },
-      )
-
-      setSelectedIds((prev) => {
-        const next = new Set(prev)
-        for (const b of toDeleteBlocks) next.delete(b.id)
-        return next
-      })
-      if (selectedLinkId && toDeleteLinks.some((l) => l.id === selectedLinkId)) {
-        setSelectedLinkId(null)
-      }
-    },
-    [byId, collections, links, memberships, placements, runRecorded, selectedLinkId],
-  )
-
-  const handleDeleteBlock = useCallback(
-    (blockId: string) => {
-      handleDeleteBlocks([blockId])
-    },
-    [handleDeleteBlocks],
-  )
 
   const zoomAtCenter = (factor: number) => {
     if (width <= 0 || height <= 0) return
     setViewport(zoomAt(viewport, { x: width / 2, y: height / 2 }, factor))
   }
 
-  useEffect(() => {
-    const handlers = {
-      canEdit,
-      hasDraftLink: draftLink !== null,
-      selectedLinkId,
-      selectedIds,
-      aiOpen,
-      undo,
-      redo,
-      toggleSearch: () => setSearchOpen((prev) => !prev),
-      toggleAi: () => setAiOpen((open) => !open),
-      setSpaceHeld,
-      setTool,
-      toggleAssetsTab: () =>
-        setDockTab((prev) => (prev === 'assets' ? 'layers' : 'assets')),
-      toggleMiniMap: () => setMiniMapOpen((prev) => !prev),
-      clearDraftLink: () => setDraftLink(null),
-      clearSelectedLink: () => setSelectedLinkId(null),
-      closeAi: () => setAiOpen(false),
-      clearSelection: () => setSelectedIds(new Set()),
-      deleteLink: handleDeleteLink,
-      unplaceBlocks: handleUnplaceBlocks,
-      pasteFiles: (files: File[]) => {
-        const center = viewCenter()
-        void importFiles(files, center)
-      },
-      pasteText: (text: string) => {
-        const center = viewCenter()
-        void addTextAt(center, text)
-      },
-    }
-
-    const onKeyDown = (event: KeyboardEvent) => handleBoardKeyDown(event, handlers)
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (event.code === 'Space') setSpaceHeld(false)
-    }
-    const onPaste = (event: ClipboardEvent) => handleBoardPaste(event, handlers)
-
-    window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('keyup', onKeyUp)
-    window.addEventListener('paste', onPaste)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('keyup', onKeyUp)
-      window.removeEventListener('paste', onPaste)
-    }
-  }, [undo, redo, selectedIds, handleUnplaceBlocks, importFiles, viewCenter, addTextAt, draftLink, handleDeleteLink, selectedLinkId, aiOpen, canEdit])
+  useBoardKeyboard({
+    canEdit,
+    hasDraftLink: draftLink !== null,
+    selectedLinkId,
+    selectedIds,
+    aiOpen,
+    undo,
+    redo,
+    toggleSearch: () => setSearchOpen((prev) => !prev),
+    toggleAi: () => setAiOpen((open) => !open),
+    setSpaceHeld,
+    setTool,
+    toggleAssetsTab: () =>
+      setDockTab((prev) => (prev === 'assets' ? 'layers' : 'assets')),
+    toggleMiniMap: () => setMiniMapOpen((prev) => !prev),
+    clearDraftLink: () => setDraftLink(null),
+    clearSelectedLink: () => setSelectedLinkId(null),
+    closeAi: () => setAiOpen(false),
+    clearSelection: () => setSelectedIds(new Set()),
+    deleteLink: handleDeleteLink,
+    unplaceBlocks: handleUnplaceBlocks,
+    pasteFiles: (files: File[]) => {
+      const center = viewCenter()
+      void importFiles(files, center)
+    },
+    pasteText: (text: string) => {
+      const center = viewCenter()
+      void addTextAt(center, text)
+    },
+  })
 
   const onPress = useCallback(
     (world: Vec) => {
@@ -1963,11 +1048,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
         if (
           rectsOverlap(
             world,
-            rectFromWorldPoint(
-              { x: placement.positionX, y: placement.positionY },
-              sizeForBlock(block.kind).width,
-              sizeForBlock(block.kind).height,
-            ),
+            placementRect(placement, block),
           )
         ) {
           next.add(placement.blockId)
@@ -1975,7 +1056,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
       }
       setSelectedIds(next)
     },
-    [byId, placements],
+    [byId, placementRect, placements],
   )
 
   return (
@@ -2008,6 +1089,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
           canEdit={canEdit}
         />
         {aiOpen ? (
+          <Suspense fallback={<span role="status">Loading…</span>}>
           <AIDrawer onClose={() => setAiOpen(false)}>
             {/* Keyed by board: Ask conversations are board-scoped, so
                 switching boards must start the panel over on the new
@@ -2019,6 +1101,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
               onFocusBlock={focusBlock}
             />
           </AIDrawer>
+      </Suspense>
         ) : (
           <LeftDock
           placed={placements.map((placement) => ({
@@ -2054,7 +1137,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
             onPlaceBlockAt={placeBlockAt}
             onRemoveFromGroup={handleRemoveFromGroup}
           >
-            <LinksLayer
+            <LiveLinks drag={drag}
               links={links}
               getBlockRect={getBlockRect}
               selectedLinkId={selectedLinkId}
@@ -2079,14 +1162,14 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
                 onConnectClick={handleConnectClick}
                 onStartConnect={handleStartConnect}
                 onDragMove={handleDragMove}
-                onDragEnd={(position) => handleDragEnd(block.id, position)}
-                onDragCancel={() => setLivePositions(new Map())}
+                register={register}
+                onDragEnd={handleDragEnd}
+                onDragCancel={clearDrag}
                 onCommitText={commitText}
                 onSelect={selectOnly}
                 onToggleSelect={toggleSelect}
                 selected={selectedIds.has(block.id)}
                 inMultiSelection={selectedIds.size > 1}
-                livePosition={livePositions.get(block.id)}
                 members={membersByGroup.get(block.id)}
                 onGroupViewChange={handleGroupViewChange}
                 onBlockViewChange={handleBlockViewChange}
@@ -2107,7 +1190,6 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
               items={miniItems}
               containerWidth={width}
               containerHeight={height}
-              freezeBounds={livePositions.size > 0}
             />
           )}
         </div>
@@ -2144,12 +1226,15 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
           setSelectedIds(new Set())
         }}
       />
+      {schemaCreatorOpen && (<Suspense fallback={<span role="status">Loading…</span>}>
       <SchemaCreator
         isOpen={schemaCreatorOpen}
         schema={schemaToEdit}
         onClose={handleCloseSchemaCreator}
         onSave={handleSaveSchema}
       />
+      </Suspense>)}
+      {searchOpen && (<Suspense fallback={<span role="status">Loading…</span>}>
       <SearchOverlay
         open={searchOpen}
         blocks={blocks}
@@ -2158,6 +1243,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
         onClose={() => setSearchOpen(false)}
         onSelect={focusBlock}
       />
+      </Suspense>)}
       <ShareDialog
         boardId={canAdminister && sharingBoardId === boardId ? boardId : null}
         onClose={() => setSharingBoardId(null)}

@@ -1,3 +1,4 @@
+import { preloadSchema } from './panelLoaders'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   KeyboardEvent as ReactKeyboardEvent,
@@ -410,6 +411,8 @@ export function LeftDock({
                 variant="outline"
                 size="sm"
                 className="dock-new-type-btn"
+                onPointerEnter={preloadSchema}
+                onFocus={preloadSchema}
                 onClick={() => onOpenSchemaCreator()}
               >
                 + New Type
@@ -425,6 +428,8 @@ export function LeftDock({
                   variant="outline"
                   size="sm"
                   className="dock-empty-cta"
+                  onPointerEnter={preloadSchema}
+                  onFocus={preloadSchema}
                   onClick={() => onOpenSchemaCreator()}
                 >
                   Create your first type
@@ -463,6 +468,8 @@ export function LeftDock({
                           variant="outline"
                           size="sm"
                           className="dock-type-action-btn"
+                          onPointerEnter={preloadSchema}
+                          onFocus={preloadSchema}
                           onClick={() => onOpenSchemaCreator(t)}
                           title="Edit schema fields"
                         >

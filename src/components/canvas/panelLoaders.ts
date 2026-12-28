@@ -1,0 +1,5 @@
+export const loadAsk = () => import('./AskPanel')
+export const loadDrawer = () => import('./AIDrawer')
+export const loadSchema = () => import('../schema/SchemaCreator')
+export const preloadAsk = () => void Promise.all([loadAsk(), loadDrawer()]).catch(() => {})
+export const preloadSchema = () => void loadSchema().catch(() => {})
