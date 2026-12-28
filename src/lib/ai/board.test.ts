@@ -1,3 +1,7 @@
+import { queryBlocks, summarizeBoard, traverseGraph } from './board-query'
+import { blockQuerySchema, traversalSchema } from './tools'
+import type { AiBoardInput } from './board'
+
 import { describe, expect, it } from 'vitest'
 
 import type { BlockData, FieldValue } from '#/types'
@@ -251,5 +255,77 @@ describe('serializeBoardForAi', () => {
     expect(byId.get('o2')?.fields).toEqual({
       'f-orphan-only': 'Kept verbatim',
     })
+  })
+})
+
+describe('targeted board reads', () => {
+  const board: AiBoardInput = {
+    types: [objectType('task', 'Task')],
+    blocks: [
+      objectBlock('a', 'task', { 'f-priority': 3, 'f-assignee': 'Alice' }),
+      objectBlock('b', 'task', { 'f-priority': 0 }),
+      textBlock('c', 'Release\n' + 'x'.repeat(9000) + 'needle'),
+      groupBlock('g', 'Projects'),
+      fileBlock('f', 'a'.repeat(165) + 'budget.csv'),
+    ],
+    placements: [{ blockId: 'a' }],
+    memberships: [{ memberId: 'f', groupId: 'g' }],
+    links: [
+      { id: 'ab', blockAId: 'a', blockBId: 'b', type: 'depends-on' },
+      { id: 'bc', blockAId: 'b', blockBId: 'c', type: 'part-of' },
+      { id: 'ca', blockAId: 'c', blockBId: 'a', type: 'depends-on' },
+      { id: 'ga', blockAId: 'g', blockBId: 'a', type: 'related-to' },
+    ],
+  }
+
+  it('lists schemas and group sizes without note bodies', () => {
+    const summary = summarizeBoard(board)
+    expect(summary.counts).toEqual({ blocks: 5, placed: 1, connections: 4 })
+    expect(summary.groups[0]).toMatchObject({ id: 'g', members: 1 })
+    expect(summary.types[0].fields[1].name).toBe('Priority')
+    expect(JSON.stringify(summary)).not.toContain('Release')
+  })
+
+  it('combines named fields with placement and type', () => {
+    const result = queryBlocks(board, {
+      typeName: 'task', placed: true,
+      fieldFilters: [
+        { field: 'Assignee', op: 'contains', value: 'LIC' },
+        { field: 'Priority', op: 'gt', value: 2 },
+        { field: 'Priority', op: 'lt', value: 4 },
+      ],
+    })
+    expect(result.blocks.map(b => b.id)).toEqual(['a'])
+    expect(result.blocks[0]).not.toHaveProperty('body')
+    expect(queryBlocks(board, { placed: false, fieldFilters: [
+      { field: 'Priority', op: 'eq', value: 0 },
+      { field: 'Assignee', op: 'isEmpty' },
+    ] }).blocks.map(b => b.id)).toEqual(['b'])
+  })
+
+  it('searches full file names within a group while keeping returned titles short', () => {
+    const hits = queryBlocks(board, { inGroupId: 'g', textSearch: 'BUDGET' })
+    expect(hits.blocks.map(b => b.id)).toEqual(['f'])
+    expect(hits.blocks[0].title).toHaveLength(160)
+    expect(queryBlocks(board, { inGroupId: 'g' }).total).toBe(1)
+  })
+
+  it('searches beyond the returned excerpt and reports partial pages', () => {
+    expect(queryBlocks(board, { limit: 1 })).toMatchObject({ total: 5, truncated: true })
+    const hit = queryBlocks(board, { kind: 'text', textSearch: 'NEEDLE', includeBody: true })
+    expect(hit.blocks[0].body).toHaveLength(TEXT_BODY_CHARS)
+    expect(blockQuerySchema.safeParse({ limit: 101 }).success).toBe(false)
+    expect(traversalSchema.safeParse({ blockIds: ['a'], maxDepth: 7 }).success).toBe(false)
+  })
+
+  it('follows direction, symmetric links and type restrictions without revisiting cycles', () => {
+    const out = traverseGraph(board, { blockIds: ['a'], direction: 'outgoing', maxDepth: 5 })
+    expect(out.blocks.map(b => [b.id, b.depth])).toEqual([['a', 0], ['b', 1], ['g', 1], ['c', 2]])
+    const incoming = traverseGraph(board, {
+      blockIds: ['a', 'missing'], direction: 'incoming', types: ['depends-on'],
+    })
+    expect(incoming.unknownIds).toEqual(['missing'])
+    expect(incoming.blocks.map(b => b.id)).toEqual(['a', 'c'])
+    expect(traverseGraph(board, { blockIds: ['a', 'b'] }).blocks).toHaveLength(4)
   })
 })

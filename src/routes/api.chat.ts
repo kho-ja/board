@@ -149,7 +149,7 @@ export const Route = createFileRoute('/api/chat')({
           )
         }
 
-        // A viewer gets the read-only tool only — the assistant cannot write
+        // A viewer gets only read tools — the assistant cannot write
         // to a board its owner did not let them change.
         const tools = createAiServerTools(boardId, {
           canEdit: canEditBoard(membership.role),

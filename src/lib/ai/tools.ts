@@ -55,7 +55,7 @@ const snapshotSchema = z.object({
 export const boardContextDef = toolDefinition({
   name: 'board_context',
   description:
-    "Read the current board. Returns every block (text notes, files, file groups, custom-type cards with their field values), every typed connection, memberships, and the custom type schemas. Use this first before answering any question about the board's contents.",
+    "Read the current board. Returns every block (text notes, files, file groups, custom-type cards with their field values), every typed connection, memberships, and the custom type schemas. Fallback only when a complete snapshot is explicitly needed.",
   inputSchema: z.object({}),
   outputSchema: snapshotSchema,
 })
@@ -87,7 +87,7 @@ export const boardCreateBlocksDef = toolDefinition({
             .string()
             .optional()
             .describe(
-              'If set, creates a structured card of an existing custom type (must match a type name from board_context).',
+              'If set, creates a structured card of an existing custom type (must match a type name from board_query_blocks or board_summary).',
             ),
           values: z
             .record(z.string(), fieldValueSchema)
@@ -117,7 +117,7 @@ export const boardCreateBlocksDef = toolDefinition({
 export const boardConnectBlocksDef = toolDefinition({
   name: 'board_connect_blocks',
   description:
-    'Create a typed connection (edge) between two existing blocks. Use the block ids from board_context. Directional types: depends-on (dependant -> dependency), responsible-for (person -> thing), part-of (part -> whole). related-to is symmetric. Requires user approval before it runs.',
+    'Create a typed connection (edge) between two existing blocks. Use the block ids from board_query_blocks or board_summary. Directional types: depends-on (dependant -> dependency), responsible-for (person -> thing), part-of (part -> whole). related-to is symmetric. Requires user approval before it runs.',
   needsApproval: true,
   inputSchema: z.object({
     fromBlockId: z.string().describe('id of the source block'),
@@ -144,13 +144,13 @@ export const boardConnectBlocksDef = toolDefinition({
 export const boardEditBlocksDef = toolDefinition({
   name: 'board_edit_blocks',
   description:
-    'Edit existing blocks on the board. You may replace a text note\'s markdown, set field values on a structured card (keyed by the custom type field names), rename a file or file group, move/place a block (position), or any combination. Use the exact block ids and type names from board_context. Requires user approval before it runs.',
+    'Edit existing blocks on the board. You may replace a text note\'s markdown, set field values on a structured card (keyed by the custom type field names), rename a file or file group, move/place a block (position), or any combination. Use the exact block ids and type names from board_query_blocks or board_summary. Requires user approval before it runs.',
   needsApproval: true,
   inputSchema: z.object({
     edits: z
       .array(
         z.object({
-          id: z.string().describe('Exact id of the block to edit (from board_context).'),
+          id: z.string().describe('Exact id of the block to edit (from board_query_blocks or board_summary).'),
           markdown: z
             .string()
             .optional()
@@ -158,7 +158,7 @@ export const boardEditBlocksDef = toolDefinition({
           values: z
             .record(z.string(), fieldValueSchema)
             .optional()
-            .describe("Sets field values on a structured card, keyed by the type's field names (from board_context). Omitted fields keep their current value."),
+            .describe("Sets field values on a structured card, keyed by the type's field names (from board_query_blocks or board_summary). Omitted fields keep their current value."),
           name: z
             .string()
             .optional()
@@ -206,7 +206,7 @@ export const boardCreateFilesDef = toolDefinition({
             .describe('MIME type of the content: text/plain, text/markdown, application/json, text/csv, text/html, image/svg+xml, application/javascript, etc. Use image/svg+xml for SVG diagrams/images.'),
           content: z
             .string()
-            .describe('The entire file content as text (SVG markup for image/svg+xml files).'),
+            .describe('At most 256 KiB of UTF-8 text (SVG markup for image/svg+xml files).'),
         }),
       )
       .describe('The files to create (one or more).'),
@@ -284,7 +284,51 @@ export const boardMakeDiagramDef = toolDefinition({
   }),
 })
 
+export const boardSummaryDef = toolDefinition({
+  name: 'board_summary',
+  description: 'Get counts, custom type schemas and a file group directory without note bodies.',
+  inputSchema: z.object({}),
+})
+
+export const blockQuerySchema = z.object({
+  blockIds: z.array(z.string()).max(100).optional(),
+  kind: z.string().optional(),
+  typeName: z.string().optional(),
+  fieldFilters: z.array(z.object({
+    field: z.string(),
+    op: z.enum(['eq', 'contains', 'gt', 'lt', 'isEmpty']),
+    value: fieldValueSchema.optional(),
+  })).max(20).optional(),
+  placed: z.boolean().optional(),
+  inGroupId: z.string().optional(),
+  textSearch: z.string().optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+  includeBody: z.boolean().optional(),
+})
+
+export const boardQueryDef = toolDefinition({
+  name: 'board_query_blocks',
+  description: 'Find blocks by ID, kind, custom type name, named fields, group, placement or text. All filters must match. Default 20 results, at most 10 with bodies. Request includeBody only for specific notes or files.',
+  inputSchema: blockQuerySchema,
+})
+
+export const traversalSchema = z.object({
+  blockIds: z.array(z.string()).min(1).max(20),
+  types: z.array(z.enum(CONNECTION_TYPES)).optional(),
+  direction: z.enum(['outgoing', 'incoming', 'both']).optional(),
+  maxDepth: z.number().int().min(1).max(6).optional(),
+})
+
+export const boardTraverseDef = toolDefinition({
+  name: 'board_traverse_graph',
+  description: 'Follow typed links from known block IDs. Default both directions, one hop. Outgoing depends-on points to dependencies, responsible-for to work, part-of to the whole. related-to is symmetric.',
+  inputSchema: traversalSchema,
+})
+
 export const aiTools = [
+  boardSummaryDef,
+  boardQueryDef,
+  boardTraverseDef,
   boardContextDef,
   boardCreateBlocksDef,
   boardConnectBlocksDef,
@@ -295,6 +339,9 @@ export const aiTools = [
 
 // Re-exported so the system prompt can reference tool names via constants.
 export const AI_TOOL_NAMES = {
+  summary: boardSummaryDef.name,
+  query: boardQueryDef.name,
+  traverse: boardTraverseDef.name,
   context: boardContextDef.name,
   createBlocks: boardCreateBlocksDef.name,
   connectBlocks: boardConnectBlocksDef.name,

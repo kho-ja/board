@@ -66,6 +66,9 @@ import {
 } from '#/lib/ai/selection'
 
 const TOOL_LABELS: Record<string, string> = {
+  [AI_TOOL_NAMES.summary]: 'Summarize board',
+  [AI_TOOL_NAMES.query]: 'Find blocks',
+  [AI_TOOL_NAMES.traverse]: 'Follow connections',
   [AI_TOOL_NAMES.context]: 'Read board snapshot',
   [AI_TOOL_NAMES.createBlocks]: 'Create blocks',
   [AI_TOOL_NAMES.connectBlocks]: 'Connect blocks',
