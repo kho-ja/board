@@ -74,11 +74,11 @@ describe('FileCard views (M17)', () => {
 })
 
 describe('views registry (M17)', () => {
-  it('registers card/content/meta for files only in v1', () => {
+  it('registers distinct views for files and groups', () => {
     expect(viewsForKind('file').length).toBe(3)
     expect(viewsForKind('file')).toBe(FILE_VIEWS)
     expect(viewsForKind('text')).toEqual([])
-    expect(viewsForKind('file-group')).toEqual([])
+    expect(viewsForKind('file-group').map((v) => v.id)).toEqual(['card', 'list'])
   })
 
   it('resolves a stored view and falls back for unknown kinds or values', () => {

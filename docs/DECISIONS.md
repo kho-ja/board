@@ -552,8 +552,9 @@ narrowed this to a simple model.
 **no separate "trash" state**.
 - Removing a block from the board just marks it **not placed** — it remains **visible
   in the side panel / library** and can be re-placed later.
-- A permanent removal is an explicit delete **from the side panel**, which makes it
-  permanently unavailable.
+- Tier 2.6 adds **Delete permanently** to the block context menu alongside the
+  existing side panel action. Editors must confirm the menu action. **Remove
+  from board** and the Delete key still only remove the placement.
 
 This applies to **every block type** (files, file groups, and any user-defined
 type), not files alone.

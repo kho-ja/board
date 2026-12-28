@@ -1,3 +1,4 @@
+import { useDraftLink } from '#/hooks/useDraftLink'
 import { loadBoardList } from '#/lib/boards/board-list-query'
 import { useBoardActions, BLOCK_WIDTH, BLOCK_HEIGHT, sizeForBlock, updateBlockData, updatePlacement } from '#/hooks/useBoardActions'
 import { useLiveQuery } from '@tanstack/react-db'
@@ -190,13 +191,13 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null)
   const [hoveredLinkId, setHoveredLinkId] = useState<string | null>(null)
-  const [draftLink, setDraftLink] = useState<{ fromBlockId: string; currentPos: Vec } | null>(null)
   // M13 —Econnection type chosen in the picker while the Connector tool is
   // active; default (and symmetric fallback) is `related-to`.
   const [pendingLinkType, setPendingLinkType] = useState<ConnectionType>(DEFAULT_CONNECTION_TYPE)
   const byId = useMemo(() => new Map(blocks.map((b) => [b.id, b])), [blocks])
   const { measuredSizes, register, elements } = useBlockMeasurements(byId)
   const placementMap = useMemo(() => new Map(placements.map(p => [p.blockId, p])), [placements])
+  const [draftLink, setDraftLink] = useDraftLink(placementMap)
   const { drag, handleDragMove, clearDrag } = useCanvasDrag(elements, placementMap, selectedIds)
   const [dockTab, setDockTab] = useState<'layers' | 'assets' | 'types'>('layers')
   const [aiOpen, setAiOpen] = useState(false)
@@ -624,8 +625,8 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
   )
 
   const handleConnectClick = useCallback(
-    (blockId: string) => {
-      if (!draftLink) {
+    (blockId: string, restart = false) => {
+      if (restart || !draftLink) {
         const rect = getBlockRect(blockId)
         const center = rect
           ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
@@ -638,7 +639,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
         setDraftLink(null)
       }
     },
-    [draftLink, getBlockRect, handleCreateLink, viewCenter],
+    [draftLink, getBlockRect, handleCreateLink, setDraftLink, viewCenter],
   )
 
   const handleStartConnect = useCallback(
@@ -649,7 +650,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
         : viewCenter()
       setDraftLink({ fromBlockId: blockId, currentPos: worldPos })
     },
-    [containerRef, viewCenter, viewport],
+    [containerRef, setDraftLink, viewCenter, viewport],
   )
 
   useEffect(() => {
@@ -666,6 +667,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
     }
 
     const onPointerUp = (e: PointerEvent) => {
+      if (e.button !== 0) return
       const target = (e.target as HTMLElement | null)?.closest?.('[data-block-id]')
       const targetId = target?.getAttribute('data-block-id')
       if (targetId && targetId !== draftLink.fromBlockId) {
@@ -680,7 +682,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', onPointerUp)
     }
-  }, [containerRef, draftLink, handleCreateLink, viewport])
+  }, [containerRef, draftLink, handleCreateLink, setDraftLink, viewport])
 
   const selectedLink = useMemo(() => {
     if (!selectedLinkId) return null
@@ -706,6 +708,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
     handleBlockViewChange,
     handleRenameGroup,
     handleUnplaceBlocks,
+    handleDuplicate,
     handleUnplace,
     handleDeleteGroup,
     handleDeleteBlock,
@@ -1159,6 +1162,9 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
                 tool={tool}
                 isConnecting={draftLink !== null}
                 isConnectSource={draftLink?.fromBlockId === block.id}
+                onDuplicate={handleDuplicate}
+                onUnplace={handleUnplace}
+                onDeleteBlock={handleDeleteBlock}
                 onConnectClick={handleConnectClick}
                 onStartConnect={handleStartConnect}
                 onDragMove={handleDragMove}
