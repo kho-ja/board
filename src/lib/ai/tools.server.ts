@@ -1,3 +1,5 @@
+import { db } from '#/db/client'
+import { queryBlocks, summarizeBoard, traverseGraph } from './board-query'
 import type { AnyServerTool } from '@tanstack/ai'
 
 import { connectionExists } from '#/lib/board/connections'
@@ -15,6 +17,7 @@ import {
   insertLink,
   insertPlacement,
   listBlocks,
+  listBlockDirectory,
   listLinks,
   listMemberships,
   listPlacements,
@@ -25,7 +28,7 @@ import {
 
 import {
   serializeBoardForAi,
-  type AiSnapshot,
+  type AiBoardInput,
 } from './board'
 
 import { layoutDiagram } from './diagram'
@@ -34,6 +37,9 @@ import {
   boardConnectBlocksDef,
   boardCreateBlocksDef,
   boardContextDef,
+  boardSummaryDef,
+  boardQueryDef,
+  boardTraverseDef,
   boardCreateFilesDef,
   boardEditBlocksDef,
   boardMakeDiagramDef,
@@ -51,7 +57,7 @@ import {
  */
 
 export interface AiServerToolsOptions {
-  /** Viewers get the read-only tool only. */
+  /** Viewers get only read tools. */
   canEdit?: boolean
 }
 
@@ -61,22 +67,22 @@ export function createAiServerTools(
 ) {
   const canEdit = options.canEdit ?? true
 
-  /**
-   * Read the entire board (blocks, placements, memberships, typed connections,
-   * custom types) as a compact JSON snapshot the model can reason over.
-   * Read-only — no approval required.
-   */
-  const boardContext = boardContextDef.server(async (): Promise<AiSnapshot> => {
+  const readBoard = async (mode: 'summary' | 'query' | 'graph' | 'full'): Promise<AiBoardInput> => {
     const [blocks, placements, links, memberships, types] = await Promise.all([
-      listBlocks(boardId),
-      listPlacements(boardId),
-      listLinks(boardId),
-      listMemberships(boardId),
+      mode === 'summary' ? listBlockDirectory(boardId) : listBlocks(boardId),
+      mode === 'graph' ? [] : listPlacements(boardId),
+      mode === 'query' ? [] : listLinks(boardId),
+      mode === 'graph' ? [] : listMemberships(boardId),
       listTypes(boardId),
     ])
 
-    return serializeBoardForAi({ blocks, placements, links, memberships, types })
-  })
+    return { blocks, placements, links, memberships, types }
+  }
+
+  const boardContext = boardContextDef.server(async () => serializeBoardForAi(await readBoard('full')))
+  const summary = boardSummaryDef.server(async () => summarizeBoard(await readBoard('summary')))
+  const query = boardQueryDef.server(async input => queryBlocks(await readBoard('query'), input))
+  const traverse = boardTraverseDef.server(async input => traverseGraph(await readBoard('graph'), input))
 
   /**
    * Create new blocks on the board (unplaced assets — the users places them, or
@@ -84,8 +90,8 @@ export function createAiServerTools(
    * gated behind a user approval.
    */
   const boardCreateBlocks = boardCreateBlocksDef.server(
-    async ({ blocks: requested }) => {
-      const types = await listTypes(boardId)
+    async ({ blocks: requested }) => db.transaction(async tx => {
+      const types = await listTypes(boardId, tx)
 
       const results: Array<{
         ok: boolean
@@ -135,7 +141,7 @@ export function createAiServerTools(
           id: crypto.randomUUID(),
           kind,
           data,
-        })
+        }, tx)
         const row = inserted[0]
         if (!row) {
           results.push({ ok: false, title: req.title, error: 'Insert failed' })
@@ -144,8 +150,10 @@ export function createAiServerTools(
         results.push({ ok: true, id: row.id, kind, title: req.title })
       }
 
+      const failure = results.find(result => !result.ok)
+      if (failure) throw new Error(failure.error + ' No changes saved.')
       return { results }
-    },
+    }),
   )
 
   /**
@@ -166,7 +174,7 @@ export function createAiServerTools(
       if (!ids.has(fromBlockId) || !ids.has(toBlockId)) {
         return {
           ok: false,
-          error: `Unknown block id. Use exact ids from board_context (from=${fromBlockId}, to=${toBlockId}).`,
+          error: `Unknown block id. Use exact ids from board_query_blocks (from=${fromBlockId}, to=${toBlockId}).`,
         }
       }
 
@@ -195,10 +203,10 @@ export function createAiServerTools(
    * values, rename files/groups, and place or move blocks. Mutates the
    * database, so it is gated behind a user approval.
    */
-  const boardEditBlocks = boardEditBlocksDef.server(async ({ edits }) => {
+  const boardEditBlocks = boardEditBlocksDef.server(async ({ edits }) => db.transaction(async tx => {
     const [blocks, types] = await Promise.all([
-      listBlocks(boardId),
-      listTypes(boardId),
+      listBlocks(boardId, tx),
+      listTypes(boardId, tx),
     ])
     const byId = new Map(blocks.map((b) => [b.id, b]))
 
@@ -212,7 +220,7 @@ export function createAiServerTools(
     for (const edit of edits) {
       const block = byId.get(edit.id)
       if (!block) {
-        results.push({ id: edit.id, ok: false, error: `Unknown block id "${edit.id}". Use an exact id from board_context.` })
+        results.push({ id: edit.id, ok: false, error: `Unknown block id "${edit.id}". Use an exact id from board_query_blocks.` })
         continue
       }
 
@@ -268,7 +276,7 @@ export function createAiServerTools(
         const updated = await updateBlock(boardId, edit.id, {
           data,
           updatedAt: new Date(),
-        })
+        }, tx)
         if (!updated[0]) {
           results.push({ id: edit.id, ok: false, error: 'Update failed.' })
           continue
@@ -280,15 +288,17 @@ export function createAiServerTools(
           blockId: edit.id,
           positionX: edit.position.x,
           positionY: edit.position.y,
-        })
+        }, tx)
         changed.push('position')
       }
 
       results.push({ id: edit.id, ok: true, changed })
     }
 
+    const failure = results.find(result => !result.ok)
+    if (failure) throw new Error(failure.error + ' No changes saved.')
     return { results }
-  })
+  }))
 
   const boardCreateFiles = boardCreateFilesDef.server(
     async ({ files: requested }) => {
@@ -316,6 +326,10 @@ export function createAiServerTools(
         }
 
         const size = Buffer.byteLength(file.content, 'utf8')
+        if (size > 256 * 1024) {
+          results.push({ ok: false, name: file.name, error: 'Inline file exceeds 256 KiB.' })
+          continue
+        }
         const data: FileBlockData = {
           kind: 'file',
           name: file.name,
@@ -347,13 +361,13 @@ export function createAiServerTools(
    * Mutates the database, so it is gated behind a user approval.
    */
   const boardMakeDiagram = boardMakeDiagramDef.server(
-    async ({ nodes, edges, direction }) => {
+    async ({ nodes, edges, direction }) => db.transaction(async tx => {
       if (!nodes.length) {
         return { anchor: { x: 0, y: 0 }, results: [], linksCreated: 0, error: { message: 'No nodes provided.' } }
       }
 
       // Anchor the diagram near existing placed content (fall back to the origin).
-      const placements = await listPlacements(boardId)
+      const placements = await listPlacements(boardId, tx)
       let anchor = { x: 0, y: 0 }
       if (placements.length) {
         const total = placements.reduce(
@@ -392,17 +406,16 @@ export function createAiServerTools(
       for (let index = 0; index < nodes.length; index++) {
         const data: TextBlockData = { kind: 'text', markdown: nodes[index].label }
         const blockId = crypto.randomUUID()
-        const inserted = await insertBlock(boardId, { id: blockId, kind: 'text', data })
+        const inserted = await insertBlock(boardId, { id: blockId, kind: 'text', data }, tx)
         const row = inserted[0]
-        if (!row) {
-          continue
-        }
+        if (!row) throw new Error('Diagram block insert failed.')
         const position = layout.positions[index]
-        await insertPlacement(boardId, {
+        const placed = await insertPlacement(boardId, {
           blockId,
           positionX: position.x,
           positionY: position.y,
-        })
+        }, tx)
+        if (!placed[0]) throw new Error('Diagram placement insert failed.')
         results.push({ index, id: blockId, position })
       }
 
@@ -419,8 +432,9 @@ export function createAiServerTools(
           blockBId: toId,
           type: edge.type ?? 'depends-on',
           label: edge.label ?? null,
-        })
-        if (inserted[0]) linksCreated++
+        }, tx)
+        if (!inserted[0]) throw new Error('Diagram connection insert failed.')
+        linksCreated++
       }
 
       return {
@@ -431,10 +445,10 @@ export function createAiServerTools(
           ? { error: { invalidEdges, message: `${invalidEdges.length} edge(s) skipped: out-of-range or self-loop indices.` } }
           : {}),
       }
-    },
+    }),
   )
 
-  const tools: AnyServerTool[] = [boardContext]
+  const tools: AnyServerTool[] = [summary, query, traverse, boardContext]
   if (canEdit) {
     tools.push(
       boardCreateBlocks,

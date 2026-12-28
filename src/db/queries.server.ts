@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, sql } from 'drizzle-orm'
 
 import { db } from './client.ts'
 import {
@@ -86,25 +86,35 @@ export async function deleteApiKey(userId: string, provider: string) {
 
 // ---------- Blocks ----------
 
-export async function listBlocks(boardId: string) {
-  return db
+// Counts and group titles never need the JSON payloads of notes or files.
+export async function listBlockDirectory(boardId: string) {
+  return db.select({
+    id: blocks.id,
+    kind: blocks.kind,
+    data: sql<BlockRow['data']>`case when ${blocks.kind} = 'file-group'
+      then ${blocks.data} else jsonb_build_object('kind', ${blocks.kind}) end`,
+  }).from(blocks).where(eq(blocks.boardId, boardId)).orderBy(asc(blocks.id))
+}
+
+export async function listBlocks(boardId: string, executor: Pick<typeof db, 'select'> = db) {
+  return executor
     .select()
     .from(blocks)
     .where(eq(blocks.boardId, boardId))
     .orderBy(desc(blocks.createdAt))
 }
 
-export async function insertBlock(boardId: string, values: BlockContent) {
-  return db
+export async function insertBlock(boardId: string, values: BlockContent, executor: Pick<typeof db, 'insert'> = db) {
+  return executor
     .insert(blocks)
     .values({ ...values, boardId })
     .onConflictDoNothing()
     .returning()
 }
 
-export async function updateBlock(boardId: string, id: string, changes: Partial<BlockRow>) {
+export async function updateBlock(boardId: string, id: string, changes: Partial<BlockRow>, executor: Pick<typeof db, 'update'> = db) {
   const { id: _ignored, boardId: _ignoredBoard, ...rest } = changes
-  return db
+  return executor
     .update(blocks)
     .set(rest)
     .where(and(eq(blocks.id, id), eq(blocks.boardId, boardId)))
@@ -120,12 +130,12 @@ export async function deleteBlock(boardId: string, id: string) {
 
 // ---------- Placements ----------
 
-export async function listPlacements(boardId: string) {
-  return db.select().from(placements).where(eq(placements.boardId, boardId))
+export async function listPlacements(boardId: string, executor: Pick<typeof db, 'select'> = db) {
+  return executor.select().from(placements).where(eq(placements.boardId, boardId))
 }
 
-export async function insertPlacement(boardId: string, values: PlacementContent) {
-  return db
+export async function insertPlacement(boardId: string, values: PlacementContent, executor: Pick<typeof db, 'insert'> = db) {
+  return executor
     .insert(placements)
     .values({ ...values, boardId })
     .onConflictDoNothing()
@@ -148,8 +158,8 @@ export async function updatePlacement(
 }
 
 /** Place a block, or move it if already placed (M16 — AI builder placement). */
-export async function upsertPlacement(boardId: string, values: PlacementContent) {
-  return db
+export async function upsertPlacement(boardId: string, values: PlacementContent, executor: Pick<typeof db, 'insert'> = db) {
+  return executor
     .insert(placements)
     .values({ ...values, boardId })
     .onConflictDoUpdate({
@@ -204,8 +214,8 @@ export async function deleteMembership(boardId: string, id: string) {
 
 // ---------- Types ----------
 
-export async function listTypes(boardId: string) {
-  return db
+export async function listTypes(boardId: string, executor: Pick<typeof db, 'select'> = db) {
+  return executor
     .select()
     .from(types)
     .where(eq(types.boardId, boardId))
@@ -279,8 +289,8 @@ export async function listLinks(boardId: string) {
   return db.select().from(links).where(eq(links.boardId, boardId))
 }
 
-export async function insertLink(boardId: string, values: LinkContent) {
-  return db
+export async function insertLink(boardId: string, values: LinkContent, executor: Pick<typeof db, 'insert'> = db) {
+  return executor
     .insert(links)
     .values({ ...values, boardId })
     .onConflictDoNothing()
