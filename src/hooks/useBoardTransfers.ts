@@ -99,7 +99,8 @@ export function useBoardTransfers({ blocks, placements, memberships, links, type
     })
     downloadJson(exportFilename(), payload)
     notify(
-      `Exported ${blocks.length} blocks, ${placements.length} placed, ${links.length} links.`,
+      `Exported ${blocks.length} blocks, ${placements.length} placed, ${links.length} links.` +
+        (blocks.some(b => 'storageKey' in b.data) ? ' Uploaded files are referenced only.' : ''),
     )
   }, [blocks, links, memberships, notify, placements, types, views])
 

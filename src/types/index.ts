@@ -20,12 +20,10 @@ export interface FileBlockData {
   name: string
   size: number
   mimeType: string
-  /**
-   * M16 — optional inline file content (text; e.g. markdown, JSON, CSV, SVG).
-   * Files imported via upload remain metadata-only; files authored by the AI
-   * builder carry their content here so they are real, viewable files on the
-   * board without a blob store. `size` reflects the UTF-8 byte length.
-   */
+  storageKey?: string
+  sha256?: string
+  previewType?: string
+  /** Inline text for AI-authored files and older board exports. */
   content?: string
   /** M17 — active render view; defaults to `card` when unset. */
   view?: FileView

@@ -1,3 +1,4 @@
+import { BoardAccessProvider } from '#/components/boards/BoardAccessProvider'
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 
@@ -24,6 +25,20 @@ function fileData(overrides: Partial<FileBlockData> = {}): FileBlockData {
 }
 
 describe('FileCard views (M17)', () => {
+  it.each(['image/png', 'application/pdf'])('renders a board-scoped %s preview after schema parsing', (previewType) => {
+    const key = 'a'.repeat(64)
+    const data = fileData({ storageKey: key, sha256: key, previewType, content: undefined })
+    const block = BlockSchema.parse({ id: 'x', kind: 'file', data })
+    expect(block.data).toMatchObject({ storageKey: key, sha256: key, previewType })
+    const { container } = render(
+      <BoardAccessProvider boardId="board a" role="viewer">
+        <FileCard data={block.data as FileBlockData} />
+      </BoardAccessProvider>,
+    )
+    const preview = container.querySelector(previewType === 'image/png' ? 'img' : 'iframe')
+    expect(preview?.getAttribute('src')).toContain('/api/files?board=board+a&key=' + key + '&preview=1')
+  })
+
   it('renders the card view by default: name, meta, and preview', () => {
     render(<FileCard data={fileData()} />)
     expect(screen.getByText('plan.md')).toBeTruthy()

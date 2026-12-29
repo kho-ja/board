@@ -14,6 +14,7 @@ import {
  * The server enforces the same rule independently — this only shapes the UI.
  */
 interface BoardAccess {
+  boardId?: string
   role: BoardRole
   canEdit: boolean
   canAdminister: boolean
@@ -27,18 +28,21 @@ const BoardAccessContext = createContext<BoardAccess>({
 
 export function BoardAccessProvider({
   role,
+  boardId,
   children,
 }: {
   role: BoardRole
+  boardId?: string
   children: React.ReactNode
 }) {
   const value = useMemo<BoardAccess>(
     () => ({
       role,
+      boardId,
       canEdit: canEditBoard(role),
       canAdminister: canAdministerBoard(role),
     }),
-    [role],
+    [role, boardId],
   )
   return (
     <BoardAccessContext.Provider value={value}>

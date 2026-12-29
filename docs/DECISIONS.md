@@ -450,6 +450,22 @@ versioning).
 
 ---
 
+## Tier 3.2 uploaded files
+
+New uploads store bytes in a private directory on the application server.
+Each board has its own namespace. SHA-256 identifies identical bytes within
+that board, so duplication and undo can reuse an existing file. The block
+stores the key, digest and detected preview type. Every transfer requires
+current membership and a short-lived signed URL. Only editors and owners
+can upload. The server checks a live block reference before returning bytes.
+
+The single-server deployment needs persistent disk and coordinated backups.
+See [storage operations](../README.md#uploaded-files) for limits and cleanup.
+Existing inline and metadata-only blocks remain readable. This supersedes
+the v1 reference-only decision for new uploads.
+
+---
+
 ## Decision: v1 "files" are references only (no real bytes/preview yet)
 
 **Date:** 2026-08-31

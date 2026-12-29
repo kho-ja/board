@@ -1,3 +1,4 @@
+import { uploadUrl } from '#/lib/files/files.functions'
 import { useDraftLink } from '#/hooks/useDraftLink'
 import { loadBoardList } from '#/lib/boards/board-list-query'
 import { useBoardActions, BLOCK_WIDTH, BLOCK_HEIGHT, sizeForBlock, updateBlockData, updatePlacement } from '#/hooks/useBoardActions'
@@ -838,85 +839,70 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
     [byId, placeBlockAt, placementMap, selectOnly, setViewport, viewCenter, viewport.scale, width, height],
   )
 
-  // Cascade-import dropped/picked files as `file` blocks (metadata only), each
+  // Cascade-import dropped/picked files as stored `file` blocks, each
   // auto-placed on a GRID_SPACING grid anchored at `anchor`. Anchor for drops
   // is the drop point; for the picker button it is the m2 (80, 80) screen point.
   // Each file's placement is inserted only after its block row has committed
   // (await) so the placements FK never races the blocks write.
   const importFiles = useCallback(
     async (files: File[], anchor: Vec, intoGroup?: string | null) => {
-      let firstId: string | null = null
-      type FileBlockRow = ReturnType<typeof makeFileBlock> & {
-        id: string
-        schemaVersion: string
-      }
-      const createdBlocks: { block: FileBlockRow; placement: ObservablePlacement }[] =
-        []
-      const createdMemberships: ObservableMembership[] = []
-      const already = new Set(
-        memberships.filter((m) => m.groupId === intoGroup).map((m) => m.memberId),
-      )
-
-      const apply = async () => {
-        for (let index = 0; index < files.length; index++) {
+      if (!files.length) return
+      const created = []
+      try {
+        for (const [index, file] of files.entries()) {
+          if (file.size > 25 * 1024 * 1024) throw new Error('Maximum file size is 25 MiB.')
+          notify(`Uploading ${index + 1} of ${files.length}…`)
+          const url = await uploadUrl({ data: { board: boardId } })
+          const response = await fetch(url, { method: 'PUT', body: file })
+          if (response.status === 507) throw new Error('Board file quota reached.')
+          if (!response.ok) throw new Error('Could not store ' + file.name)
           const id = crypto.randomUUID()
-          const col = index % 5
-          const row = Math.floor(index / 5)
-          const block = {
-            id,
-            ...makeFileBlock(files[index]),
-            schemaVersion: '1',
-          }
-          const placement = {
-            blockId: id,
-            positionX: Math.round(
-              anchor.x - BLOCK_WIDTH / 2 + col * GRID_SPACING,
-            ),
-            positionY: Math.round(
-              anchor.y - BLOCK_HEIGHT / 2 + row * GRID_SPACING,
-            ),
-          }
-          createdBlocks.push({ block, placement })
-          const tx = collections.blocksCollection.insert(block)
-          await tx.isPersisted.promise
-          collections.placementsCollection.insert(placement)
-          if (firstId === null) firstId = id
+          const metadata = makeFileBlock(file)
+          const { storageKey, sha256, previewType } = await response.json()
+          created.push({
+            block: {
+              id, kind: metadata.kind, schemaVersion: '1',
+              data: { ...metadata.data, storageKey, sha256, previewType },
+            },
+            placement: {
+              blockId: id,
+              positionX: Math.round(anchor.x - BLOCK_WIDTH / 2 + (index % 5) * GRID_SPACING),
+              positionY: Math.round(anchor.y - BLOCK_HEIGHT / 2 + Math.floor(index / 5) * GRID_SPACING),
+            },
+            membership: intoGroup ? { id: crypto.randomUUID(), groupId: intoGroup, memberId: id } : null,
+          })
         }
-        if (intoGroup) {
-          for (const { block } of createdBlocks) {
-            if (already.has(block.id)) continue
-            already.add(block.id)
-            const membership = {
-              id: crypto.randomUUID(),
-              groupId: intoGroup,
-              memberId: block.id,
-            }
-            createdMemberships.push(membership)
-            collections.membershipsCollection.insert(membership)
-          }
-        }
+      } catch (error) {
+        notify(error instanceof Error ? error.message : 'File upload failed.')
+        return
       }
 
-      runRecorded(
-        intoGroup ? 'Add files to group' : 'Import files',
-        () => void apply(),
-        () => {
-          for (const m of createdMemberships) {
-            collections.membershipsCollection.delete(m.id)
-          }
-          for (const { block } of createdBlocks) {
-            collections.placementsCollection.delete(block.id)
-            collections.blocksCollection.delete(block.id)
-          }
-        },
-        () => void apply(),
-      )
-
-      if (!intoGroup && firstId !== null) {
-        setSelectedIds(new Set([firstId]))
+      const rows = created.slice()
+      const members = rows.flatMap(({ membership }) => membership ? [membership] : [])
+      let generation = 0
+      const apply = () => {
+        const attempt = ++generation
+        const tx = collections.blocksCollection.insert(rows.map(({ block }) => block))
+        void tx.isPersisted.promise.then(() => {
+          if (generation !== attempt) return
+          collections.placementsCollection.insert(rows.map(({ placement }) => placement))
+          if (members.length) collections.membershipsCollection.insert(members)
+          if (!intoGroup) setSelectedIds(new Set([rows[0].block.id]))
+          notify(`Imported ${rows.length} file${rows.length === 1 ? '' : 's'}.`)
+        }).catch(() => notify('Could not save imported files.'))
       }
+      runRecorded(intoGroup ? 'Add files to group' : 'Import files', apply, () => {
+        generation++
+        for (const m of members) {
+          if (collections.membershipsCollection.has(m.id)) collections.membershipsCollection.delete(m.id)
+        }
+        for (const { block } of rows) {
+          if (collections.placementsCollection.has(block.id)) collections.placementsCollection.delete(block.id)
+          if (collections.blocksCollection.has(block.id)) collections.blocksCollection.delete(block.id)
+        }
+      }, apply)
     },
-    [collections, memberships, runRecorded],
+    [boardId, collections, notify, runRecorded],
   )
 
   const pickFiles = useCallback(
@@ -1063,7 +1049,7 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
   )
 
   return (
-    <BoardAccessProvider role={role}>
+    <BoardAccessProvider boardId={boardId} role={role}>
       <div className="board-shell">
         <TopBar
           onPickFiles={pickFiles}

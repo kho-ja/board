@@ -1,10 +1,6 @@
 import type { FileBlockData } from '#/types'
 
-/**
- * Build a `file` block row from a picked/dropped File. Only metadata is stored
- * (name, size, mimeType — no bytes); both `kind` and `data.kind` are set to
- * `'file'` so the discriminated union stays consistent (Q-M4.4).
- */
+/** Build the metadata shared by stored files and legacy imports. */
 export function makeFileBlock(file: Pick<File, 'name' | 'size' | 'type'>): {
   kind: 'file'
   data: FileBlockData
