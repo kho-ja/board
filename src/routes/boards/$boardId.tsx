@@ -1,3 +1,4 @@
+import { maxBytes } from '#/lib/files/policy'
 import { uploadUrl } from '#/lib/files/files.functions'
 import { useDraftLink } from '#/hooks/useDraftLink'
 import { loadBoardList } from '#/lib/boards/board-list-query'
@@ -105,7 +106,8 @@ export const Route = createFileRoute('/boards/$boardId')({
   component: BoardPage,
 })
 
-const GRID_SPACING = 70
+const FILE_COLUMN = BLOCK_WIDTH + 20
+const FILE_ROW = 280
 
 function BoardPage() {
   const { board } = Route.useLoaderData()
@@ -840,17 +842,22 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
   )
 
   // Cascade-import dropped/picked files as stored `file` blocks, each
-  // auto-placed on a GRID_SPACING grid anchored at `anchor`. Anchor for drops
-  // is the drop point; for the picker button it is the m2 (80, 80) screen point.
+  // auto-placed on a preview-sized grid anchored at `anchor`. Anchor for drops
+  // is the drop point; the picker leaves a margin inside the canvas.
   // Each file's placement is inserted only after its block row has committed
   // (await) so the placements FK never races the blocks write.
   const importFiles = useCallback(
     async (files: File[], anchor: Vec, intoGroup?: string | null) => {
       if (!files.length) return
+      if (files.some(file => file.size > maxBytes)) {
+        notify('Maximum file size is 25 MiB. No files were uploaded.')
+        return
+      }
+      const columns = Math.max(1, Math.min(5, Math.floor(width / viewport.scale / FILE_COLUMN)))
       const created = []
+      let failure = ''
       try {
         for (const [index, file] of files.entries()) {
-          if (file.size > 25 * 1024 * 1024) throw new Error('Maximum file size is 25 MiB.')
           notify(`Uploading ${index + 1} of ${files.length}…`)
           const url = await uploadUrl({ data: { board: boardId } })
           const response = await fetch(url, { method: 'PUT', body: file })
@@ -866,15 +873,18 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
             },
             placement: {
               blockId: id,
-              positionX: Math.round(anchor.x - BLOCK_WIDTH / 2 + (index % 5) * GRID_SPACING),
-              positionY: Math.round(anchor.y - BLOCK_HEIGHT / 2 + Math.floor(index / 5) * GRID_SPACING),
+              positionX: Math.round(anchor.x - BLOCK_WIDTH / 2 + (index % columns) * FILE_COLUMN),
+              positionY: Math.round(anchor.y - BLOCK_HEIGHT / 2 + Math.floor(index / columns) * FILE_ROW),
             },
             membership: intoGroup ? { id: crypto.randomUUID(), groupId: intoGroup, memberId: id } : null,
           })
         }
       } catch (error) {
-        notify(error instanceof Error ? error.message : 'File upload failed.')
-        return
+        failure = error instanceof Error ? error.message : 'File upload failed.'
+        if (!created.length) {
+          notify(failure)
+          return
+        }
       }
 
       const rows = created.slice()
@@ -888,7 +898,9 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
           collections.placementsCollection.insert(rows.map(({ placement }) => placement))
           if (members.length) collections.membershipsCollection.insert(members)
           if (!intoGroup) setSelectedIds(new Set([rows[0].block.id]))
-          notify(`Imported ${rows.length} file${rows.length === 1 ? '' : 's'}.`)
+          notify(failure
+            ? `Imported ${rows.length} of ${files.length}. ${failure}`
+            : `Imported ${rows.length} file${rows.length === 1 ? '' : 's'}.`)
         }).catch(() => notify('Could not save imported files.'))
       }
       runRecorded(intoGroup ? 'Add files to group' : 'Import files', apply, () => {
@@ -902,12 +914,15 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
         }
       }, apply)
     },
-    [boardId, collections, notify, runRecorded],
+    [boardId, collections, notify, runRecorded, viewport.scale, width],
   )
 
   const pickFiles = useCallback(
     (files: File[]) => {
-      importFiles(files, screenToWorld(viewport, { x: 80, y: 80 }))
+      importFiles(files, screenToWorld(viewport, {
+        x: 16 + BLOCK_WIDTH * viewport.scale / 2,
+        y: 16 + BLOCK_HEIGHT * viewport.scale / 2,
+      }))
     },
     [importFiles, viewport],
   )

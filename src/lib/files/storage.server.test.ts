@@ -1,3 +1,5 @@
+import { writeFile } from 'node:fs/promises'
+import { boardFolder } from './paths.server'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,6 +14,10 @@ it('isolates identical names by board and deduplicates identical bytes', async (
     const [a, b] = await Promise.all([storeFile('a', bytes), storeFile('a', bytes)])
     expect(a).toEqual(b)
     expect(a.sha256).toBe('2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824')
+    expect(await readStoredFile('a', a.storageKey)).toEqual(bytes)
+    await writeFile(join(root, boardFolder('a'), a.storageKey), 'damaged')
+    expect(await readStoredFile('a', a.storageKey)).toBeNull()
+    await storeFile('a', bytes)
     expect(await readStoredFile('a', a.storageKey)).toEqual(bytes)
     expect(await readStoredFile('b', a.storageKey)).toBeNull()
     expect(await readStoredFile('a', '../secret')).toBeNull()

@@ -1,3 +1,4 @@
+import { previewKind } from '#/lib/files/policy'
 import { useBoardAccess } from '#/components/boards/BoardAccessProvider'
 import type { FileBlockData } from '#/types'
 import {
@@ -45,14 +46,14 @@ function StoredPreview({ data }: { data: FileBlockData }) {
   const { boardId } = useBoardAccess()
   if (!boardId || !data.storageKey) return null
   const src = '/api/files?' + new URLSearchParams({ board: boardId, key: data.storageKey, preview: '1' })
-  if (data.previewType?.startsWith('image/')) {
+  if (previewKind(data.previewType) === 'image') {
     return (
       <div className="file-card-preview is-svg">
         <img className="file-card-svg" src={src} alt={data.name} loading="lazy" draggable={false} />
       </div>
     )
   }
-  if (data.previewType === 'application/pdf') {
+  if (previewKind(data.previewType) === 'pdf') {
     return <iframe title={data.name} src={src + '#toolbar=0'} loading="lazy"
       className="pointer-events-none mt-1 h-36 w-full rounded border-0" />
   }
@@ -60,7 +61,7 @@ function StoredPreview({ data }: { data: FileBlockData }) {
 }
 
 export function FileCard({ data }: { data: FileBlockData }) {
-  const storedPreview = data.storageKey && (data.previewType?.startsWith('image/') || data.previewType === 'application/pdf')
+  const storedPreview = data.storageKey && previewKind(data.previewType)
   const view = resolveView('file', data.view) ?? FILE_DEFAULT_VIEW
 
   // Content view — the media fills the card (image rendered, text scrolls);

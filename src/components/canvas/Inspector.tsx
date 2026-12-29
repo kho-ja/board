@@ -1,3 +1,4 @@
+import { previewKind } from '#/lib/files/policy'
 import type { FileBlockData } from '#/types'
 import { useEffect, useState } from 'react'
 
@@ -230,7 +231,7 @@ export function Inspector({
       {fileUrl && file && (
         <div className="flex gap-3 py-2 text-sm">
           <a className="underline" href={fileUrl} download={file.name}>Download original</a>
-          {(file.previewType?.startsWith('image/') || file.previewType === 'application/pdf') && (
+          {previewKind(file.previewType) && (
             <a className="underline" href={fileUrl + '&preview=1'} target="_blank" rel="noreferrer">Preview</a>
           )}
         </div>

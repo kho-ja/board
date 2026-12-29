@@ -1,13 +1,13 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { mkdir, readdir, readFile, stat, writeFile, rename, rm, utimes } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { boardFolder, fileRoot } from './paths.server'
+import { maxBytes } from './policy'
 import { join } from 'node:path'
 
 const secret = randomBytes(32)
-export const maxBytes = 25 * 1024 * 1024
+export { maxBytes }
 const digest = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex')
-const directory = (board: string) =>
-  join(process.env.BOARD_FILE_DIR || join(homedir(), '.kho-ja', 'files'), digest(board))
+const directory = (board: string) => join(fileRoot(), boardFolder(board))
 
 function sign(params: URLSearchParams, user: string, method: string) {
   return createHmac('sha256', secret).update(JSON.stringify([user, method, params.toString()])).digest()
@@ -64,13 +64,14 @@ export async function storeFile(board: string, bytes: Buffer) {
   const write = (pending.get(dir) ?? Promise.resolve()).then(async () => {
     await mkdir(dir, { recursive: true, mode: 0o700 })
     const names = await readdir(dir)
-    if (names.includes(sha256)) {
+    if (names.includes(sha256) && await readStoredFile(board, sha256)) {
       const now = new Date()
       await utimes(path, now, now)
       return
     }
-    const sizes = await Promise.all(names.map(async name => (await stat(join(dir, name))).size))
-    if (names.length >= 2000 || sizes.reduce((a, b) => a + b, bytes.length) > 1024 ** 3) {
+    const others = names.filter(name => name !== sha256 && name !== sha256 + '.tmp')
+    const sizes = await Promise.all(others.map(async name => (await stat(join(dir, name))).size))
+    if (others.length >= 2000 || sizes.reduce((a, b) => a + b, bytes.length) > 1024 ** 3) {
       throw new RangeError('Board file quota reached')
     }
     const temp = path + '.tmp'

@@ -1,12 +1,11 @@
 // Run offline with the same database and file root as the app. Dry run by default.
-import { createHash } from 'node:crypto'
+import { boardFolder, fileRoot } from '../src/lib/files/paths.server.ts'
 import { readdir, stat, unlink } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from 'pg'
 
 if (!process.env.DATABASE_URL) throw new Error('Set DATABASE_URL before checking file references.')
-const root = process.env.BOARD_FILE_DIR || join(homedir(), '.kho-ja', 'files')
+const root = fileRoot()
 const apply = process.argv.includes('--apply')
 const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000
 const client = new Client({ connectionString: process.env.DATABASE_URL })
@@ -16,7 +15,7 @@ try {
     "SELECT board_id, data->>'storageKey' AS key FROM blocks WHERE kind='file' AND data ? 'storageKey'",
   )
   const live = new Set(rows.map(({ board_id, key }) =>
-    createHash('sha256').update(board_id).digest('hex') + '/' + key))
+    boardFolder(board_id) + '/' + key))
   let count = 0
   const folders = await readdir(root, { withFileTypes: true }).catch(error => {
     if (error.code === 'ENOENT') return []

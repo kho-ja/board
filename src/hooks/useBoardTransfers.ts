@@ -121,6 +121,12 @@ export function useBoardTransfers({ blocks, placements, memberships, links, type
           return
         }
         const prev = liveRowsRef.current
+        const involvesUploads = [...prev.blocks, ...data.blocks].some(
+          b => b.kind === 'file' && 'storageKey' in b.data && b.data.storageKey,
+        )
+        if (involvesUploads && !window.confirm(
+          'Replace this board? JSON contains file references only. Files from other boards or missing storage will be unavailable. Cleanup can delete originals removed by this import.',
+        )) return
         const prevSnapshot: BoardExport = {
           app: 'kho-ja.board',
           version: 1,
