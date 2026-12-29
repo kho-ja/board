@@ -71,3 +71,25 @@ npm run build
 
 See [docs/README.md](docs/README.md) for the product documentation and
 [docs/START_PLAN.md](docs/START_PLAN.md) for the milestone plan.
+
+## Uploaded files
+
+Run one application process with a private persistent directory. The default is
+`~/.kho-ja/files`. Set `BOARD_FILE_DIR` to an absolute directory outside the
+web root to override it. Use a separate directory per database. Back up and
+restore the directory together with Postgres. Board JSON contains references
+only. Importing JSON into another board does not transfer bytes.
+
+Owners and editors can upload files up to 25 MiB. Each board can store 1 GiB
+or 2,000 distinct files, whichever comes first. Duplicate bytes share storage
+within a board. Board members can download originals from the inspector.
+PNG, JPEG, GIF, WebP and PDF previews use server-detected signatures. PDF
+rendering depends on browser support. Other formats, including Office files,
+are download-only. Older metadata-only blocks need a new upload to add bytes.
+
+To inspect orphaned files run `node --env-file=.env.local scripts/clean-files.mjs`.
+For deletion stop writers, verify the storage root and matching database,
+back up both, then repeat with `--apply`. Only unreferenced files last written
+or uploaded more than seven days ago are eligible. A long-lived file can be
+eligible immediately after its last block is deleted. Unplacing keeps the
+reference. Unreferenced bytes count toward quota until cleanup.

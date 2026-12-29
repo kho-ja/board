@@ -1,3 +1,5 @@
+import { previewKind } from '#/lib/files/policy'
+import type { FileBlockData } from '#/types'
 import { useEffect, useState } from 'react'
 
 import { ObjectEditPanel } from '#/blocks/object/ObjectEditPanel'
@@ -81,7 +83,7 @@ export function Inspector({
   onAlignSelected,
   onDistributeSelected,
 }: InspectorProps) {
-  const { canEdit } = useBoardAccess()
+  const { canEdit, boardId } = useBoardAccess()
 
   if (selected.length === 0) {
     if (selectedLink) {
@@ -202,6 +204,10 @@ export function Inspector({
   const isGroup = block.kind === 'file-group'
   const isText = block.kind === 'text'
   const isFile = block.kind === 'file'
+  const file = isFile ? block.data as FileBlockData : null
+  const fileUrl = boardId && file?.storageKey
+    ? '/api/files?' + new URLSearchParams({ board: boardId, key: file.storageKey, name: file.name })
+    : null
   const isObject = !isGroup && !isText && !isFile
 
   const groupData = isGroup ? (block.data as FileGroupBlockData) : null
@@ -222,6 +228,14 @@ export function Inspector({
         <h2 className="inspector-title">{blockTitle(block, types)}</h2>
       </div>
 
+      {fileUrl && file && (
+        <div className="flex gap-3 py-2 text-sm">
+          <a className="underline" href={fileUrl} download={file.name}>Download original</a>
+          {previewKind(file.previewType) && (
+            <a className="underline" href={fileUrl + '&preview=1'} target="_blank" rel="noreferrer">Preview</a>
+          )}
+        </div>
+      )}
       {isGroup && groupData && (
         <GroupPanel
           blockId={block.id}

@@ -99,7 +99,8 @@ export function useBoardTransfers({ blocks, placements, memberships, links, type
     })
     downloadJson(exportFilename(), payload)
     notify(
-      `Exported ${blocks.length} blocks, ${placements.length} placed, ${links.length} links.`,
+      `Exported ${blocks.length} blocks, ${placements.length} placed, ${links.length} links.` +
+        (blocks.some(b => 'storageKey' in b.data) ? ' Uploaded files are referenced only.' : ''),
     )
   }, [blocks, links, memberships, notify, placements, types, views])
 
@@ -120,6 +121,12 @@ export function useBoardTransfers({ blocks, placements, memberships, links, type
           return
         }
         const prev = liveRowsRef.current
+        const involvesUploads = [...prev.blocks, ...data.blocks].some(
+          b => b.kind === 'file' && 'storageKey' in b.data && b.data.storageKey,
+        )
+        if (involvesUploads && !window.confirm(
+          'Replace this board? JSON contains file references only. Files from other boards or missing storage will be unavailable. Cleanup can delete originals removed by this import.',
+        )) return
         const prevSnapshot: BoardExport = {
           app: 'kho-ja.board',
           version: 1,

@@ -1,3 +1,5 @@
+import { previewKind } from '#/lib/files/policy'
+import { useBoardAccess } from '#/components/boards/BoardAccessProvider'
 import type { FileBlockData } from '#/types'
 import {
   FILE_DEFAULT_VIEW,
@@ -40,7 +42,26 @@ export const FILE_ICON = (
   </svg>
 )
 
+function StoredPreview({ data }: { data: FileBlockData }) {
+  const { boardId } = useBoardAccess()
+  if (!boardId || !data.storageKey) return null
+  const src = '/api/files?' + new URLSearchParams({ board: boardId, key: data.storageKey, preview: '1' })
+  if (previewKind(data.previewType) === 'image') {
+    return (
+      <div className="file-card-preview is-svg">
+        <img className="file-card-svg" src={src} alt={data.name} loading="lazy" draggable={false} />
+      </div>
+    )
+  }
+  if (previewKind(data.previewType) === 'pdf') {
+    return <iframe title={data.name} src={src + '#toolbar=0'} loading="lazy"
+      className="pointer-events-none mt-1 h-36 w-full rounded border-0" />
+  }
+  return null
+}
+
 export function FileCard({ data }: { data: FileBlockData }) {
+  const storedPreview = data.storageKey && previewKind(data.previewType)
   const view = resolveView('file', data.view) ?? FILE_DEFAULT_VIEW
 
   // Content view — the media fills the card (image rendered, text scrolls);
@@ -49,7 +70,7 @@ export function FileCard({ data }: { data: FileBlockData }) {
     const hasContent = Boolean((data.content ?? '').trim())
     return (
       <div className="file-card is-view-content">
-        {hasContent ? (
+        {storedPreview ? <StoredPreview data={data} /> : hasContent ? (
           <FileContentPreview
             name={data.name}
             mimeType={data.mimeType}
@@ -95,7 +116,7 @@ export function FileCard({ data }: { data: FileBlockData }) {
           {formatBytes(data.size)}
           {data.mimeType ? ` · ${data.mimeType}` : ''}
         </p>
-        {(data.content ?? '').trim() && (
+        {storedPreview ? <StoredPreview data={data} /> : (data.content ?? '').trim() && (
           <FileContentPreview
             name={data.name}
             mimeType={data.mimeType}

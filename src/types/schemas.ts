@@ -14,6 +14,9 @@ export const FileBlockDataSchema = z.object({
   name: z.string(),
   size: z.number(),
   mimeType: z.string(),
+  storageKey: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  previewType: z.string().optional(),
   content: z.string().optional(),
   view: FileViewSchema.optional(),
 })
