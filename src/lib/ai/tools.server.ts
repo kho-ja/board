@@ -1,3 +1,5 @@
+import { changed } from '#/lib/collaboration/rooms.server'
+import type { Table } from '#/lib/collaboration/protocol'
 import { db } from '#/db/client'
 import { queryBlocks, summarizeBoard, traverseGraph } from './board-query'
 import type { AnyServerTool } from '@tanstack/ai'
@@ -72,6 +74,10 @@ export function createAiServerTools(
   options: AiServerToolsOptions = {},
 ) {
   const canEdit = options.canEdit ?? true
+  const notifyCommit = (...tables: Table[]) => <T>(result: T) => {
+    for (const table of tables) changed(boardId, table)
+    return result
+  }
 
   const readBoard = async (mode: 'summary' | 'query' | 'graph' | 'full'): Promise<AiBoardInput> => {
     const [blocks, placements, links, memberships, types] = await Promise.all([
@@ -158,7 +164,7 @@ export function createAiServerTools(
 
       assertBatchSucceeded(results)
       return { results }
-    }),
+    }).then(notifyCommit('blocks', 'placements')),
   )
 
   /**
@@ -199,6 +205,7 @@ export function createAiServerTools(
       })
       const row = inserted[0]
       if (!row) return { ok: false, error: 'Insert failed.' }
+      changed(boardId, 'links')
       return { ok: true, id: row.id }
     },
   )
@@ -302,7 +309,7 @@ export function createAiServerTools(
 
     assertBatchSucceeded(results)
     return { results }
-  }))
+  }).then(notifyCommit('blocks', 'placements')))
 
   const boardCreateFiles = boardCreateFilesDef.server(
     async ({ files: requested }) => {
@@ -351,6 +358,7 @@ export function createAiServerTools(
           results.push({ ok: false, name: file.name, error: 'Insert failed.' })
           continue
         }
+        changed(boardId, 'blocks')
         results.push({ ok: true, id: row.id, name: file.name, size })
       }
 
@@ -449,7 +457,7 @@ export function createAiServerTools(
           ? { error: { invalidEdges, message: `${invalidEdges.length} edge(s) skipped: out-of-range or self-loop indices.` } }
           : {}),
       }
-    }),
+    }).then(notifyCommit('blocks', 'placements', 'links')),
   )
 
   const tools: AnyServerTool[] = [summary, query, traverse, boardContext]

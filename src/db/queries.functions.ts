@@ -1,3 +1,4 @@
+import { changed } from '#/lib/collaboration/rooms.server'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { applyBatch } from './batch.server'
@@ -52,7 +53,15 @@ export const mutateBlocksFn = createServerFn({ method: 'POST' })
   .validator(BlockBatch)
   .handler(async ({ data }) => {
     await requireBoardWrite(data.boardId)
-    return applyBatch(data.boardId, data.mutations, insertBlock, updateBlock, deleteBlock)
+    const rows = await applyBatch(data.boardId, data.mutations, insertBlock, updateBlock, deleteBlock)
+    changed(data.boardId, 'blocks', data.source)
+    // PostgreSQL cascades a deleted block to these board-scoped tables.
+    if (data.mutations.some(m => m.op === 'delete')) {
+      changed(data.boardId, 'placements', data.source)
+      changed(data.boardId, 'memberships', data.source)
+      changed(data.boardId, 'links', data.source)
+    }
+    return rows
   })
 
 export const listPlacementsFn = createServerFn({ method: 'GET' })
@@ -66,7 +75,9 @@ export const mutatePlacementsFn = createServerFn({ method: 'POST' })
   .validator(PlacementBatch)
   .handler(async ({ data }) => {
     await requireBoardWrite(data.boardId)
-    return applyBatch(data.boardId, data.mutations, insertPlacement, updatePlacement, deletePlacement)
+    const rows = await applyBatch(data.boardId, data.mutations, insertPlacement, updatePlacement, deletePlacement)
+    changed(data.boardId, 'placements', data.source)
+    return rows
   })
 
 export const listMembershipsFn = createServerFn({ method: 'GET' })
@@ -80,7 +91,9 @@ export const mutateMembershipsFn = createServerFn({ method: 'POST' })
   .validator(MembershipBatch)
   .handler(async ({ data }) => {
     await requireBoardWrite(data.boardId)
-    return applyBatch(data.boardId, data.mutations, insertMembership, updateMembership, deleteMembership)
+    const rows = await applyBatch(data.boardId, data.mutations, insertMembership, updateMembership, deleteMembership)
+    changed(data.boardId, 'memberships', data.source)
+    return rows
   })
 
 export const listTypesFn = createServerFn({ method: 'GET' })
@@ -94,7 +107,9 @@ export const mutateTypesFn = createServerFn({ method: 'POST' })
   .validator(TypeBatch)
   .handler(async ({ data }) => {
     await requireBoardWrite(data.boardId)
-    return applyBatch(data.boardId, data.mutations, insertType, updateType, deleteType)
+    const rows = await applyBatch(data.boardId, data.mutations, insertType, updateType, deleteType)
+    changed(data.boardId, 'types', data.source)
+    return rows
   })
 
 export const listViewsFn = createServerFn({ method: 'GET' })
@@ -108,7 +123,9 @@ export const mutateViewsFn = createServerFn({ method: 'POST' })
   .validator(ViewBatch)
   .handler(async ({ data }) => {
     await requireBoardWrite(data.boardId)
-    return applyBatch(data.boardId, data.mutations, insertView, updateView, deleteView)
+    const rows = await applyBatch(data.boardId, data.mutations, insertView, updateView, deleteView)
+    changed(data.boardId, 'views', data.source)
+    return rows
   })
 
 export const listLinksFn = createServerFn({ method: 'GET' })
@@ -122,7 +139,9 @@ export const mutateLinksFn = createServerFn({ method: 'POST' })
   .validator(LinkBatch)
   .handler(async ({ data }) => {
     await requireBoardWrite(data.boardId)
-    return applyBatch(data.boardId, data.mutations, insertLink, updateLink, deleteLink)
+    const rows = await applyBatch(data.boardId, data.mutations, insertLink, updateLink, deleteLink)
+    changed(data.boardId, 'links', data.source)
+    return rows
   })
 
 // ---------- API Keys ----------
