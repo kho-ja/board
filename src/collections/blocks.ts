@@ -23,6 +23,7 @@ export function createBlocksCollection(
       getKey,
       queryFn: async () => listBlocksFn({ data: { boardId } }),
       ...batchHandlers<Row>(
+        boardId, 'blocks',
         mutations => mutateBlocksFn({ data: { boardId, mutations, source: tabId } }),
         getKey,
         (): Writes<Row> => collection.utils,

@@ -23,6 +23,7 @@ export function createPlacementsCollection(
       getKey,
       queryFn: async () => listPlacementsFn({ data: { boardId } }),
       ...batchHandlers<Row>(
+        boardId, 'placements',
         mutations => mutatePlacementsFn({ data: { boardId, mutations, source: tabId } }),
         getKey,
         (): Writes<Row> => collection.utils,

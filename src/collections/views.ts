@@ -23,6 +23,7 @@ export function createViewsCollection(
       getKey,
       queryFn: async () => listViewsFn({ data: { boardId } }),
       ...batchHandlers<Row>(
+        boardId, 'views',
         mutations => mutateViewsFn({ data: { boardId, mutations, source: tabId } }),
         getKey,
         (): Writes<Row> => collection.utils,

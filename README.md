@@ -100,6 +100,8 @@ Board tabs on the same application process receive server-sent events at
 `/api/events`. Disable proxy buffering for this endpoint. After a change
 commits, other tabs refresh the affected collections through the existing
 board permission checks. Reconnecting refreshes all six collections.
+An accessible status message stays visible through retries and catch-up.
+Role changes reload the board. Revoked members return to the board list.
 Simultaneous edits to the same field use the last committed value.
 Undo is local and can overwrite another person's later change.
 

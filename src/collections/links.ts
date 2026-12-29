@@ -23,6 +23,7 @@ export function createLinksCollection(
       getKey,
       queryFn: async () => listLinksFn({ data: { boardId } }),
       ...batchHandlers<Row>(
+        boardId, 'links',
         mutations => mutateLinksFn({ data: { boardId, mutations, source: tabId } }),
         getKey,
         (): Writes<Row> => collection.utils,

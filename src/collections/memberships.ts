@@ -23,6 +23,7 @@ export function createMembershipsCollection(
       getKey,
       queryFn: async () => listMembershipsFn({ data: { boardId } }),
       ...batchHandlers<Row>(
+        boardId, 'memberships',
         mutations => mutateMembershipsFn({ data: { boardId, mutations, source: tabId } }),
         getKey,
         (): Writes<Row> => collection.utils,

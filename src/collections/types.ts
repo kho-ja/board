@@ -23,6 +23,7 @@ export function createTypesCollection(
       getKey,
       queryFn: async () => listTypesFn({ data: { boardId } }),
       ...batchHandlers<Row>(
+        boardId, 'types',
         mutations => mutateTypesFn({ data: { boardId, mutations, source: tabId } }),
         getKey,
         (): Writes<Row> => collection.utils,

@@ -5,7 +5,7 @@ import { presence, type Notice } from './protocol'
 function connect(board: string, userId: string, editor = true) {
   const messages: Notice[] = []
   const leave = join(board, userId, {
-    userId, session: userId, editor, send: event => messages.push(event), close: () => leave(),
+    userId, session: userId, role: editor ? 'editor' : 'viewer', send: event => messages.push(event), close: () => leave(),
   })
   const first = messages.shift()
   if (first?.kind !== 'ready') throw new Error('Expected handshake')

@@ -1,9 +1,12 @@
+import { createPortal } from 'react-dom'
+import { waitForWrites } from '#/collections/batch-writer'
+import { useBoardAccess } from '#/components/boards/BoardAccessProvider'
 import { useEffect, useEffectEvent, useState, type RefObject } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Vec } from '#/types'
 import type { Rect } from '#/lib/canvas/geometry'
 import { screenToWorld, type ViewportTransform } from '#/lib/canvas/transform'
-import { tables, tabId, type Peer, type Notice, type Table } from '#/lib/collaboration/protocol'
+import { presenceLimit, tables, tabId, type Peer, type Notice, type Table } from '#/lib/collaboration/protocol'
 
 interface Props {
   board: string
@@ -15,19 +18,24 @@ interface Props {
 }
 
 export function Collaboration({ board, container, viewport, drag, selected, getRect }: Props) {
+  const { role } = useBoardAccess()
+  const [status, setStatus] = useState('')
   const client = useQueryClient()
   const [peers, setPeers] = useState<Peer[]>([])
   const snapshot = useEffectEvent((pointer: Vec | null) => ({
     cursor: pointer && screenToWorld(viewport, pointer),
-    selected: Array.from(selected).slice(0, 20),
-    moving: Array.from(drag.read()).slice(0, 20).map(([id, pos]) => ({ id, ...pos })),
+    selected: Array.from(selected).slice(0, presenceLimit),
+    moving: Array.from(drag.read()).slice(0, presenceLimit).map(([id, pos]) => ({ id, ...pos })),
   }))
 
   useEffect(() => {
     if (!container.current || typeof EventSource === 'undefined') return
     const element = container.current
     const url = '/api/events?board=' + encodeURIComponent(board)
-    const stream = new EventSource(url)
+    let stream: EventSource
+    let stopped = false
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let recovering = false
     const online = new Map<string, Peer>()
     let pointer: Vec | null = null
     let token = ''
@@ -37,21 +45,50 @@ export function Collaboration({ board, container, viewport, drag, selected, getR
     let flush: ReturnType<typeof setTimeout> | undefined
     function refresh(table: Table) {
       pending.add(table)
-      flush ??= setTimeout(() => {
-        for (const name of pending) {
-          void client.invalidateQueries({ queryKey: [name, board], exact: true })
-        }
+      flush ??= setTimeout(async () => {
+        const dirty = [...pending]
         pending.clear()
         flush = undefined
+        try {
+          await Promise.all(dirty.map(async name => {
+            await waitForWrites(board, name)
+            if (!stopped) await client.invalidateQueries(
+              { queryKey: [name, board], exact: true }, { throwOnError: true },
+            )
+          }))
+          if (!stopped && recovering && token && dirty.length === tables.length) {
+            setStatus('')
+            recovering = false
+          }
+        } catch {
+          if (!stopped) reconnect()
+        }
       }, 60)
     }
-    stream.onmessage = event => {
+    function connect() {
+      stream = new EventSource(url)
+      stream.onmessage = receive
+      stream.onerror = reconnect
+    }
+    function receive(event: MessageEvent) {
       const message: Notice = JSON.parse(event.data)
+      if (message.kind === 'denied') {
+        stopped = true
+        stream.close()
+        window.location.replace('/boards')
+        return
+      }
       if (message.kind === 'changed') {
         if (!message.source || message.source !== tabId) refresh(message.table)
         return
       }
       if (message.kind === 'ready') {
+        if (message.role !== role) {
+          stream.close()
+          window.location.reload()
+          return
+        }
+        if (recovering) setStatus('Reconnected. Refreshing the board…')
         token = message.token
         online.clear()
         for (const peer of message.peers) online.set(peer.id, peer)
@@ -66,11 +103,20 @@ export function Collaboration({ board, container, viewport, drag, selected, getR
       }
       setPeers([...online.values()])
     }
-    stream.onerror = () => {
+    function reconnect() {
+      if (stopped || retry) return
+      stream.close()
+      recovering = true
+      setStatus('Live updates paused. Reconnecting…')
+      retry = setTimeout(() => {
+        retry = undefined
+        connect()
+      }, 2500)
       token = ''
       online.clear()
       setPeers([])
     }
+    connect()
     function move(e: PointerEvent) {
       const rect = element.getBoundingClientRect()
       pointer = { x: e.clientX - rect.left, y: e.clientY - rect.top }
@@ -92,15 +138,23 @@ export function Collaboration({ board, container, viewport, drag, selected, getR
       } catch { previous = '' } finally { sending = false }
     }, 100)
     return () => {
+      stopped = true
+      clearTimeout(retry)
       clearInterval(timer)
       clearTimeout(flush)
       stream.close()
       element.removeEventListener('pointermove', move)
       element.removeEventListener('pointerleave', leave)
     }
-  }, [board, client, container])
+  }, [board, client, container, role])
 
-  return <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-50">
+  return <>
+    {status && container.current?.parentElement && createPortal(
+      <div role="status" className="absolute top-3 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-background px-3 py-2 text-sm shadow">
+        {status}
+      </div>, container.current.parentElement,
+    )}
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-50">
     {peers.map(peer => {
       const color = 'hsl(' + (parseInt(peer.id.slice(0, 4), 16) % 360) + ' 70% 46%)'
       const moving = new Map(peer.moving.map(p => [p.id, p]))
@@ -122,5 +176,6 @@ export function Collaboration({ board, container, viewport, drag, selected, getR
         </div>}
       </div>
     })}
-  </div>
+    </div>
+  </>
 }

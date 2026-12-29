@@ -1,11 +1,21 @@
+import type { Table } from '#/lib/collaboration/protocol'
 import type { QueryCollectionUtils } from '@tanstack/query-db-collection'
 import type { Mutation } from '#/db/batch'
+
+// Remote snapshots must land after any responses still writing to this collection.
+const pendingWrites = new Map<string, Promise<unknown>>()
+export async function waitForWrites(board: string, table: Table) {
+  const key = table + ':' + board
+  while (pendingWrites.has(key)) await pendingWrites.get(key)
+}
 
 export type Writes<Row extends object> = Pick<QueryCollectionUtils<Row, string>, 'writeBatch' | 'writeDelete' | 'writeUpsert'>
 
 // A drag or import can invoke collection.update/insert once per row in one turn.
 // Share the request and persistence promise, preserving order across turns.
 export function batchHandlers<Row extends object>(
+  board: string,
+  table: Table,
   send: (mutations: Mutation<Row, Partial<Row>>[]) => Promise<Row[]>,
   getKey: (row: Row) => string,
   getUtils: () => Writes<Row>,
@@ -46,6 +56,12 @@ export function batchHandlers<Row extends object>(
       })
       tail = commit.catch(() => {})
       return commit.then(() => ({ refetch: false as const }))
+    })
+    const key = table + ':' + board
+    const settled = scheduled.catch(() => {})
+    pendingWrites.set(key, settled)
+    void settled.then(() => {
+      if (pendingWrites.get(key) === settled) pendingWrites.delete(key)
     })
     return scheduled
   }

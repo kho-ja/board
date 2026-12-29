@@ -85,10 +85,19 @@ export async function createSession(userId: string): Promise<void> {
   }
 }
 
+function sessionToken(cookieName: string) {
+  return getCookie(cookieName) ?? getCookie(DEV_SESSION_COOKIE)
+}
+
+export function currentSessionId() {
+  const token = sessionToken(getSessionCookieName())
+  return token ? hashToken(token) : null
+}
+
 /** The signed-in user for this request, or null. */
 export async function getSessionUser(): Promise<SessionUser | null> {
   const cookieName = getSessionCookieName()
-  const token = getCookie(cookieName) ?? getCookie(DEV_SESSION_COOKIE)
+  const token = sessionToken(cookieName)
   if (!token) return null
 
   const rows = await db
@@ -116,7 +125,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 /** End this request's session and clear the cookie. */
 export async function destroySession(): Promise<void> {
   const cookieName = getSessionCookieName()
-  const token = getCookie(cookieName) ?? getCookie(DEV_SESSION_COOKIE)
+  const token = sessionToken(cookieName)
   if (token) {
     await db.delete(sessions).where(eq(sessions.id, hashToken(token)))
   }
