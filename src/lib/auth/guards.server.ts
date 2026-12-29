@@ -1,8 +1,8 @@
 import { redirect } from '@tanstack/react-router'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, gt } from 'drizzle-orm'
 
 import { db } from '#/db/client'
-import { boardMembers } from '#/db/schema'
+import { boardMembers, sessions } from '#/db/schema'
 import { roleAtLeast, type BoardRole } from '#/lib/boards/roles'
 
 import { getSessionUser, type SessionUser } from './session.server'
@@ -100,4 +100,12 @@ export function requireBoardWrite(boardId: string): Promise<BoardAccess> {
 /** Board administration (owner only). */
 export function requireBoardOwner(boardId: string): Promise<BoardAccess> {
   return requireBoardAccess(boardId, 'owner')
+}
+
+/** Recheck a long-lived connection without relying on request cookie context. */
+export async function liveBoardRole(boardId: string, sessionId: string) {
+  const [row] = await db.select({ role: boardMembers.role }).from(sessions)
+    .innerJoin(boardMembers, eq(sessions.userId, boardMembers.userId))
+    .where(and(eq(sessions.id, sessionId), gt(sessions.expiresAt, new Date()), eq(boardMembers.boardId, boardId)))
+  return row?.role
 }

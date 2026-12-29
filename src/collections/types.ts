@@ -1,3 +1,4 @@
+import { tabId } from '#/lib/collaboration/protocol'
 import { createCollection } from '@tanstack/react-db'
 import { queryCollectionOptions } from '@tanstack/query-db-collection'
 import type { QueryClient } from '@tanstack/react-query'
@@ -22,7 +23,8 @@ export function createTypesCollection(
       getKey,
       queryFn: async () => listTypesFn({ data: { boardId } }),
       ...batchHandlers<Row>(
-        mutations => mutateTypesFn({ data: { boardId, mutations } }),
+        boardId, 'types',
+        mutations => mutateTypesFn({ data: { boardId, mutations, source: tabId } }),
         getKey,
         (): Writes<Row> => collection.utils,
       ),

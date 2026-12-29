@@ -93,3 +93,24 @@ back up both, then repeat with `--apply`. Only unreferenced files last written
 or uploaded more than seven days ago are eligible. A long-lived file can be
 eligible immediately after its last block is deleted. Unplacing keeps the
 reference. Unreferenced bytes count toward quota until cleanup.
+
+## Live boards on one server
+
+Board tabs on the same application process receive server-sent events at
+`/api/events`. Disable proxy buffering for this endpoint. After a change
+commits, other tabs refresh the affected collections through the existing
+board permission checks. Reconnecting refreshes all six collections.
+An accessible status message stays visible through retries and catch-up.
+Role changes reload the board. Revoked members return to the board list.
+Simultaneous edits to the same field use the last committed value.
+Undo is local and can overwrite another person's later change.
+
+Cursor positions, up to 20 selected blocks and up to 20 drag outlines are
+transient. While peers are connected, the browser sends changed presence
+at most ten times per second. No pointer coordinates are written to Postgres.
+Membership changes close affected streams. The server also checks sessions
+and roles every 15 seconds.
+
+This mode requires neither logical replication nor ElectricSQL. It does not
+notify other application processes or observe out-of-band database writes.
+Keep one process until a shared event transport is deployed.

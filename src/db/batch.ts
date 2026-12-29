@@ -8,6 +8,7 @@ export const BoardInput = z.object({ boardId: id })
 
 function batch<I extends z.ZodType, U extends z.ZodType>(row: I, patch: U) {
   return BoardInput.extend({
+    source: z.string().uuid().optional(),
     mutations: z.array(z.discriminatedUnion('op', [
       z.object({ op: z.literal('insert'), row }),
       z.object({ op: z.literal('update'), id, changes: patch.refine(

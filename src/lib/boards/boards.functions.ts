@@ -1,3 +1,4 @@
+import { disconnect } from '#/lib/collaboration/rooms.server'
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 
@@ -61,6 +62,7 @@ export const deleteBoardFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     await requireBoardOwner(data.boardId)
     await deleteBoard(data.boardId)
+    disconnect(data.boardId)
     return { ok: true }
   })
 
@@ -97,6 +99,7 @@ export const shareBoardFn = createServerFn({ method: 'POST' })
     }
 
     await changeBoardMember(data.boardId, user.id, invitee.id, { action: 'share', role: data.role })
+    disconnect(data.boardId, invitee.id)
     return { ok: true }
   })
 
@@ -112,6 +115,7 @@ export const setMemberRoleFn = createServerFn({ method: 'POST' })
     }
 
     await changeBoardMember(data.boardId, user.id, data.userId, { action: 'setRole', role: data.role })
+    disconnect(data.boardId, data.userId)
     return { ok: true, userId: user.id }
   })
 
@@ -120,5 +124,6 @@ export const removeMemberFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const { user } = await requireBoardOwner(data.boardId)
     await changeBoardMember(data.boardId, user.id, data.userId, { action: 'remove' })
+    disconnect(data.boardId, data.userId)
     return { ok: true }
   })

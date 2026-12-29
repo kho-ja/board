@@ -1,3 +1,4 @@
+import { Collaboration } from '#/components/canvas/Collaboration'
 import { maxBytes } from '#/lib/files/policy'
 import { uploadUrl } from '#/lib/files/files.functions'
 import { useDraftLink } from '#/hooks/useDraftLink'
@@ -1141,6 +1142,8 @@ function Board({ blocks, placements, memberships, links, unplaced, types, views,
             onPlaceBlockAt={placeBlockAt}
             onRemoveFromGroup={handleRemoveFromGroup}
           >
+            <Collaboration key={boardId} board={boardId} container={containerRef} selected={selectedIds}
+              getRect={getBlockRect} drag={drag} viewport={viewport} />
             <LiveLinks drag={drag}
               links={links}
               getBlockRect={getBlockRect}
